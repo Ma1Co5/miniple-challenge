@@ -1,6 +1,6 @@
 # Proposta di esperimento — Traccia E (instruction tuning)
 
-> **Bozza.** Le parti **[DA COMPLETARE]** richiedono informazioni che ancora non abbiamo (nomi, budget del docente, misure dal pilota). Le scelte segnate con *(proposta)* sono suggerimenti da confermare o cambiare insieme.
+> **Bozza, aggiornata al 29/11/2026** con preparazione dati completa, prova tecnica e pilota del learning rate. Le parti **[DA COMPLETARE]** richiedono informazioni che ancora non abbiamo (nomi, budget del docente). Le scelte segnate con *(proposta)* sono ancora da confermare.
 
 - **Team / autori:** [DA COMPLETARE: nomi]
 
@@ -38,7 +38,7 @@
 
 - **Parametri** (totali / allenabili / attivi / ausiliari) **e VRAM attesa:**
   - Fine-tuning completo, nessun adapter: 146.496.016 totali, 146.496.016 allenabili, 146.496.016 attivi per token, 0 ausiliari.
-  - VRAM: [DA COMPLETARE nel pilota]. Riferimento: il pretraining usava circa 19,2 GiB con micro-batch 20 × 2048 token; la SFT dovrebbe stare sotto i 24 GiB regolando il micro-batch.
+  - VRAM misurata: picco di **15,9 GiB** su 24 GiB (micro-batch 16 × 2048 token, bf16, decoder compilato, Liger). Velocità circa **66.000 token reali/s** sulla RTX 3090.
 
 - **Checkpoint di partenza e budget ereditato:**
   - `baselines/50b/final_l3_mix.pt`, SHA256 `957249a427b31e4237063cdc70d789551da6971c3da106a27a8c623d043a7898`.
@@ -47,7 +47,7 @@
   - Seed: 1337.
 
 - **Dati, tokenizer, split, mix, esposizioni ripetute:**
-  - **Fonte:** `HuggingFaceTB/smol-smoltalk`, revisione `[DA COMPLETARE: codice in revisione_dataset.txt]`, licenza Apache-2.0.
+  - **Fonte:** `HuggingFaceTB/smol-smoltalk`, revisione `f73fe857d519ff6ac5af2ea67c4d3834da7b8bcc` (anche in `revisione_dataset.txt`), licenza Apache-2.0.
   - **Tokenizer:** quello congelato del progetto (SHA256 `78025606dd6a505cd74f4b187866bf5540ee83239131aa2f1ddefdfd2e104272`), con i token speciali chat già presenti (`<|user_start|>` … `<|assistant_end|>`, id 32760–32763). Il base model non li ha mai visti durante il pretraining: li impara nella SFT.
   - **Template:**
     ```
@@ -68,7 +68,15 @@
   - **Esposizioni ripetute:** nessuna, 1 epoca *(proposta)*.
 
 - **Budget di token, griglia di valutazione, learning rate:**
-  - **Token:** *(proposta)* tutto il train pulito, 1 epoca (stima circa 440.000 conversazioni, circa 350M token). Alternativa più economica: un sottoinsieme fisso di [DA COMPLETARE] conversazioni.
+  - **Token:** tutto il train pulito, 1 epoca: **423.699 conversazioni, 339.188.628 token, di cui 276.560.899 di risposta** (token-target del braccio principale). Impacchettate in 178.872 righe da 2049 token (efficienza 92,5%), cioè **5.589 aggiornamenti** da 32 righe; warmup 168 aggiornamenti.
+  - **Dati preparati** (`data/sft_smoltalk`, ~6 minuti su Vast). Rimozioni dal train su 460.341 righe:
+    - 16.355 (3,6%) con 13 parole consecutive in comune con un prompt IFEval;
+    - 14.427 (3,1%) con prompt presente anche in dev/test;
+    - 5.540 (1,2%) più lunghe di 2048 token;
+    - 258 senza risposta finale;
+    - 62 doppioni.
+
+    Dev: 11.246 conversazioni; test: 11.492 conversazioni.
   - **Valutazione durante il training:** CE delle risposte sul dev ogni 10% dell'allenamento, più alla fine.
   - **Ottimizzatore e LR:** MuonAdamW come nel pretraining (Muon per le matrici nascoste, AdamW per embedding e norme). I picchi di LR sono quelli del pretraining (AdamW 6e-4, Muon 8e-4) moltiplicati per un fattore scelto nel pilota tra 0,03, 0,1 e 0,3. Warmup sul 3% degli aggiornamenti, poi decadimento lineare. Stessa griglia per entrambi i bracci; ciascun braccio usa il suo migliore sul dev, così il budget di tuning è uguale.
   - **Batch:** 32 righe da 2048 token per aggiornamento (micro-batch 16 × accumulo 2 = 65.536 posizioni). Conversazioni intere impacchettate nelle righe (mai spezzate), ognuna con il proprio `<|bos|>` come nel pretraining; efficienza di riempimento attesa circa 97%. La loss è la media su tutti i token-target dell'aggiornamento.
@@ -86,6 +94,8 @@
     | Valutazioni finali | circa 1 ora per modello |
     | **Totale** | **circa 10–12 ore** |
 
+    Misure reali: preparazione dati 6 minuti; prova tecnica 2,3 minuti; ogni run del pilota circa 6,8 minuti; run completo stimato circa 1,5 ore.
+
   - Budget assegnato dal docente: [DA COMPLETARE].
 
 - **Pilota, controllo di correttezza, ablation:**
@@ -96,7 +106,19 @@
     4. *overfit* di un mini-batch di 8 conversazioni: la loss deve scendere quasi a zero;
     5. stessa loss media con il backend GPU e con quello CPU sulla stessa maschera (il backend CPU di `model.py` divide per tutti i token e non solo per quelli mascherati: va corretto);
     6. una prova di generazione in chat che si fermi su `<|assistant_end|>`.
-  - **Pilota:** sottoinsieme di [DA COMPLETARE, *(proposta)* 20.000] conversazioni per scegliere il LR e misurare velocità e VRAM.
+  - **Pilota (fatto):** prime 20.000 conversazioni del train (263 aggiornamenti), stessi iperparametri del run completo, valori di LR 0,03 / 0,1 / 0,3 / 1,0 per entrambi i bracci. Selezione sulla loss delle risposte del **dev** (1.000 conversazioni), mai sul test.
+    - **Regola fissata prima di vedere i risultati di 1,0:** se 1,0 migliora la loss dev di meno di 0,01 rispetto a 0,3, si sceglie 0,3.
+    - **Risultati:**
+
+      | lr-scale | dev "solo risposte" | dev "tutto" | L2 "solo risposte" | L2 "tutto" |
+      |---|---:|---:|---:|---:|
+      | 0,03 | 1,5714 | 1,5846 | 2,8537 | 2,8445 |
+      | 0,1 | 1,4802 | 1,4879 | 2,9120 | 2,9073 |
+      | **0,3** | **1,4177** | **1,4211** | 3,0260 | 3,0182 |
+      | 1,0 | 1,4260 | 1,4207 | 3,3770 | 3,3091 |
+
+    - **Scelta: lr-scale 0,3 per entrambi i bracci.** Per "solo risposte" è il minimo interno alla griglia (1,0 peggiora). Per "tutto", 1,0 migliora di 0,0004 (sotto soglia) con molta più dimenticanza (L2 3,31 contro 3,02).
+    - **Limite:** il LR è scelto su un run 21 volte più corto di quello completo.
   - **Ablation:** il braccio SFT-tutto.
 
 - **Condizioni di arresto e salvataggio dei checkpoint:**
@@ -138,8 +160,10 @@
 
 | Run | Modifica / ipotesi | Seed | Token | Ore GPU | Risultato / stato | Prossima decisione |
 |---|---|---:|---:|---:|---|---|
-| dati-pilota | Preparazione su 5.000 righe per split, verifica della maschera | 1337 | 3,78M (train) | 0 (Mac) | ✅ Maschera corretta; 2,6% di overlap train/test rimosso | Preparazione completa su Vast con `--revision` e `--exclude-prompts` |
-| base | Modello 50B senza SFT | — | 0 | | da fare | Valori di riferimento |
-| pilota-LR | 3 LR × 2 bracci su un sottoinsieme | 1337 | | | da fare | Scelta del LR per braccio |
-| SFT-risposte | Loss solo sulle risposte | 1337 | | | da fare | |
-| SFT-tutto (ablation) | Loss su tutti i token | 1337 | | | da fare | |
+| dati-pilota | Preparazione su 5.000 righe per split, verifica della maschera | 1337 | 3,78M (train) | 0 (Mac) | ✅ Maschera corretta; 2,6% di overlap train/test rimosso | Preparazione completa su Vast |
+| base | Modello 50B senza SFT: loss L2 e risposta di prova | — | 0 | circa 0,5 | ✅ L2 = 2,799485 (docente 2,799718). Risposta: ripete la richiesta e non si ferma | IFEval e benchmark del base nella fase di valutazione |
+| dati-completi | Revisione fissata, esclusione IFEval (13-gram) | 1337 | 339M (train) | circa 0,1 | ✅ 423.699 / 11.246 / 11.492 conversazioni (train/dev/test) | Prova tecnica |
+| smoke | 30 aggiornamenti, solo verifica tecnica (non è un risultato) | 1337 | 2,0M slot | circa 0,04 | ✅ 15,9 GiB, circa 66k token/s; loss dev 1,891 → 1,797 | Pilota del LR |
+| pilota-LR | 4 LR × 2 bracci su 20.000 conversazioni | 1337 | 17,2M slot per run | circa 0,9 in totale | ✅ Migliore: 0,3 per entrambi (vedi tabella sopra) | Run completi a lr-scale 0,3 |
+| SFT-risposte | Loss solo sulle risposte, lr-scale 0,3, 1 epoca | 1337 | 366M slot (5.589 × 65.536) | circa 1,5 (stima) | in corso | Valutazione finale |
+| SFT-tutto (ablation) | Loss su tutti i token, lr-scale 0,3, 1 epoca | 1337 | 366M slot | circa 1,5 (stima) | in corso | Valutazione finale |
