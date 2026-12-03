@@ -112,6 +112,39 @@ class PackingTests(unittest.TestCase):
                     self.assertIn(CHAT["assistant_end"], trained)
 
 
+class MixtureTests(unittest.TestCase):
+    def test_without_upsample_the_order_is_unchanged(self):
+        sources = ["a", "b"] * 10
+        self.assertEqual(sft_train.epoch_order(20, sources, {}, 7, 0), list(range(20)))
+        expected = list(range(20))
+        random.Random(7 + 1).shuffle(expected)
+        self.assertEqual(sft_train.epoch_order(20, None, {}, 7, 1), expected)
+
+    def test_upsampled_source_is_repeated_and_spread(self):
+        sources = ["a"] * 15 + ["b"] * 5
+        order = sft_train.epoch_order(20, sources, {"b": 4}, 7, 0)
+        counts = {i: order.count(i) for i in range(20)}
+        self.assertEqual(len(order), 15 + 4 * 5)
+        self.assertTrue(all(counts[i] == 1 for i in range(15)))
+        self.assertTrue(all(counts[i] == 4 for i in range(15, 20)))
+        self.assertNotEqual(order[:20], list(range(20)))  # copies are shuffled in
+        self.assertEqual(order, sft_train.epoch_order(20, sources, {"b": 4}, 7, 0))  # deterministic
+        with self.assertRaises(ValueError):
+            sft_train.epoch_order(20, sources, {"missing": 2}, 7, 0)
+
+    def test_parse_upsample(self):
+        self.assertEqual(sft_train.parse_upsample(["smol-contraints=4", "x=1"]), {"smol-contraints": 4, "x": 1})
+        self.assertEqual(sft_train.parse_upsample(None), {})
+        for bad in (["x"], ["x=0"], ["=3"], ["x=1.5"], ["x=2", "x=3"]):
+            with self.assertRaises(ValueError):
+                sft_train.parse_upsample(bad)
+
+    def test_mixture_stats(self):
+        stats = sft_train.mixture_stats([[0, 1], [1, 2]], ["a", "b", "b"], np.array([10, 20, 30]))
+        self.assertEqual(stats["b"], {"conversations": 3, "unique_conversations": 2, "tokens": 70, "token_share": 0.875})
+        self.assertEqual(stats["a"]["conversations"], 1)
+
+
 class LossTests(unittest.TestCase):
     def setUp(self):
         torch.manual_seed(0)
@@ -207,6 +240,29 @@ class EndToEndTests(unittest.TestCase):
             self.assertGreater(tb, ta)
             with self.assertRaises(SystemExit):
                 self.run_main(root, "--out-dir", str(root / "a"), *common)
+
+    def test_upsampling_at_equal_compute(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = write_dataset(root / "data", [(5, 4)] * 40, [(5, 4)] * 3)
+            sources = ["web"] * 30 + ["constraints"] * 10
+            (data_dir / "train_sources.json").write_text(json.dumps(sources))
+            write_base(root / "base.pt", tiny_config())
+            common = ["--micro-batch", "1", "--grad-accum", "1", "--max-train-conversations", "40"]
+            control = self.run_main(root, "--out-dir", str(root / "control"), *common)
+            up = self.run_main(root, "--out-dir", str(root / "up"), "--upsample", "constraints=3",
+                               "--total-updates", str(control["updates"]), *common)
+            self.assertEqual(up["updates"], control["updates"])
+            self.assertEqual(up["upsample"], {"constraints": 3})
+            seen = json.loads((root / "up" / "run_config.json").read_text())["mixture"]["seen_by_source"]
+            base = json.loads((root / "control" / "run_config.json").read_text())["mixture"]["seen_by_source"]
+            self.assertAlmostEqual(base["constraints"]["token_share"], 0.25)
+            self.assertGreater(seen["constraints"]["token_share"], 1.5 * base["constraints"]["token_share"])
+            self.assertLessEqual(seen["constraints"]["unique_conversations"], 10)
+            state = torch.load(root / "up" / "final.pt", map_location="cpu", weights_only=False)
+            self.assertEqual(state["sft"]["upsample"], {"constraints": 3})
+            with self.assertRaises(ValueError):  # more updates than packed rows
+                self.run_main(root, "--out-dir", str(root / "too_many"), "--total-updates", "1000", *common)
 
 
 if __name__ == "__main__":

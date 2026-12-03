@@ -108,6 +108,9 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual(report["ifeval"]["prompt_level_strict_acc"], 1.0)
             self.assertEqual(report["test_loss"]["conversations"], 6)
             self.assertGreater(report["test_loss"]["loss"], 0)
+            only_source = report["test_loss"]["by_source"]["fixture"]  # one source: same as the overall loss
+            self.assertEqual(only_source["conversations"], 6)
+            self.assertAlmostEqual(only_source["loss"], report["test_loss"]["loss"], places=4)
             self.assertEqual(report["test_generations"]["n"], 2)
             rows = [json.loads(l) for l in (root / "eval" / "ifeval_responses.jsonl").read_text().splitlines()]
             self.assertEqual([r["key"] for r in rows], [1, 2])

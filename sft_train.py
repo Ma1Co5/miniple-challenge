@@ -21,6 +21,9 @@ Recipe (the choices that are fixed for every run unless an option changes them):
   * --loss-on assistant: answers and <|assistant_end|> only (default);
     --loss-on all: every token except each conversation's first <|bos|>;
   * dev loss is always measured on assistant tokens, so both arms compare;
+  * --upsample SOURCE=K repeats every conversation of one source K times per
+    epoch; with --total-updates N the run keeps exactly N updates (the same
+    compute as a control run) by dropping a random subset of packed rows;
   * frozen L2 validation loss (same function as scripts/evaluate_loss.py)
     tracks forgetting, measured before training, during, and at the end.
 
@@ -35,6 +38,10 @@ Examples:
     # main run (treatment) and ablation
     python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_assistant --loss-on assistant
     python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_all --loss-on all
+
+    # data-mixture follow-up: constraint data x4 at the control's compute (5589 updates)
+    python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_constraints4 --lr-scale 0.3 \\
+        --upsample smol-contraints=4 --total-updates 5589
 """
 from __future__ import annotations
 
@@ -141,6 +148,68 @@ class PackedConversations:
                 masks[r, pos:pos + b - a] = target_mask(np.asarray(self.mask[a:b]), self.loss_on)
                 pos += b - a
         return tokens, masks
+
+
+def load_sources(data_dir: Path, split: str, count: int) -> list[str]:
+    """Source subset name of each of the first `count` conversations of a split."""
+    sources = json.loads((Path(data_dir) / f"{split}_sources.json").read_text())
+    if len(sources) < count:
+        raise ValueError(f"{split}_sources.json has {len(sources)} entries, need {count}")
+    return sources[:count]
+
+
+def parse_upsample(values: Optional[Sequence[str]]) -> dict[str, int]:
+    """['smol-contraints=4'] -> {'smol-contraints': 4}; every conversation of that source is seen 4 times."""
+    factors: dict[str, int] = {}
+    for value in values or []:
+        source, sep, factor = value.rpartition("=")
+        if not sep or not source or not factor.isdigit() or int(factor) < 1:
+            raise ValueError(f"--upsample expects SOURCE=INTEGER>=1, got {value!r}")
+        if source in factors:
+            raise ValueError(f"--upsample given twice for {source!r}")
+        factors[source] = int(factor)
+    return factors
+
+
+def epoch_order(count: int, sources: Optional[Sequence[str]], upsample: dict[str, int],
+                seed: int, epoch: int) -> list[int]:
+    """Conversation indices for one epoch.
+
+    Without --upsample this is exactly the original order: the stored (already
+    shuffled) order in epoch 0 and a seeded reshuffle afterwards. With
+    --upsample, conversations of the named sources are repeated `factor` times
+    and the whole list is reshuffled, so the copies are spread over the epoch.
+    """
+    order = list(range(count))
+    if epoch:  # epoch 0 keeps the stored seeded order; later epochs reshuffle
+        random.Random(seed + epoch).shuffle(order)
+    if not upsample:
+        return order
+    if sources is None or len(sources) != count:
+        raise ValueError("--upsample needs one source name per training conversation")
+    unknown = sorted(set(upsample) - set(sources))
+    if unknown:
+        raise ValueError(f"--upsample sources not in the training split: {unknown}; "
+                         f"available: {sorted(set(sources))}")
+    order += [i for i in range(count) for _ in range(upsample.get(sources[i], 1) - 1)]
+    random.Random(seed + 2000 + epoch).shuffle(order)
+    return order
+
+
+def mixture_stats(rows: Sequence[Sequence[int]], sources: Sequence[str], lengths: np.ndarray) -> dict:
+    """Conversations (with repeats), unique conversations and token share per source."""
+    seen: dict[str, list] = {}
+    unique: dict[str, set] = {}
+    for row in rows:
+        for c in row:
+            entry = seen.setdefault(sources[c], [0, 0])
+            entry[0] += 1
+            entry[1] += int(lengths[c])
+            unique.setdefault(sources[c], set()).add(c)
+    total = sum(tokens for _, tokens in seen.values()) or 1
+    return {s: {"conversations": n, "unique_conversations": len(unique[s]), "tokens": t,
+                "token_share": t / total}
+            for s, (n, t) in sorted(seen.items(), key=lambda item: -item[1][1])}
 
 
 def to_batch(tokens: np.ndarray, masks: np.ndarray, device: torch.device):
@@ -297,6 +366,12 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--max-train-conversations", type=int, default=None,
                    help="Use the first N conversations of the (already shuffled) train split")
     p.add_argument("--epochs", type=int, default=1)
+    p.add_argument("--upsample", action="append", metavar="SOURCE=FACTOR",
+                   help="See every conversation of SOURCE FACTOR times per epoch (repeatable), "
+                        "e.g. --upsample smol-contraints=4")
+    p.add_argument("--total-updates", type=int, default=None,
+                   help="Fix the number of updates (equal compute): extra packed rows are dropped at random; "
+                        "error if there are fewer rows than needed")
     p.add_argument("--max-steps", type=int, default=None,
                    help="Stop after N updates (smoke tests); the schedule is still computed for the full run")
     p.add_argument("--micro-batch", type=int, default=16, help="Packed 2048-token rows per forward pass")
@@ -333,6 +408,12 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
             p.error(f"--{name.replace('_', '-')} must be positive")
     if args.max_steps is not None and args.max_steps < 1:
         p.error("--max-steps must be positive")
+    if args.total_updates is not None and args.total_updates < 1:
+        p.error("--total-updates must be positive")
+    try:
+        args.upsample = parse_upsample(args.upsample)
+    except ValueError as error:
+        p.error(str(error))
     if args.l2_eval_sequences < 0 or args.eval_every < 0 or args.sample_tokens < 0:
         p.error("evaluation sizes must be non-negative")
     if args.lr_scale <= 0 or not 0 <= args.warmup_frac < 1:
@@ -385,24 +466,33 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
                                    loss_on="assistant", limit=args.dev_eval_conversations)
     dev_rows = dev_data.plan()
     rows_per_update = args.micro_batch * args.grad_accum
+    sources_path = args.data_dir / "train_sources.json"
+    sources = load_sources(args.data_dir, "train", train_data.count) if (
+        args.upsample or sources_path.exists()) else None
     plans = []
     for epoch in range(args.epochs):
-        order = list(range(train_data.count))
-        if epoch:  # epoch 0 keeps the stored seeded order; later epochs reshuffle
-            random.Random(args.seed + epoch).shuffle(order)
+        order = epoch_order(train_data.count, sources, args.upsample, args.seed, epoch)
         plan = train_data.plan(order)
         random.Random(args.seed + 1000 + epoch).shuffle(plan)
         plans.extend(plan)
+    real_tokens = sum(int(train_data.lengths[c]) for row in plans for c in row)
+    packing_efficiency = real_tokens / max(1, len(plans) * capacity)
     total_steps = len(plans) // rows_per_update
     if total_steps < 1:
         raise ValueError(f"Only {len(plans)} packed rows; need at least {rows_per_update} "
                          "(lower --micro-batch/--grad-accum or use more conversations)")
-    run_steps = min(total_steps, args.max_steps or total_steps)
+    if args.total_updates is not None:
+        if args.total_updates > total_steps:
+            raise ValueError(f"--total-updates {args.total_updates} needs {args.total_updates * rows_per_update} "
+                             f"packed rows but only {len(plans)} exist ({total_steps} updates)")
+        total_steps = args.total_updates  # rows are already shuffled: the dropped tail is a random subset
     dropped_rows = len(plans) - total_steps * rows_per_update
+    plans = plans[:total_steps * rows_per_update]
+    run_steps = min(total_steps, args.max_steps or total_steps)
     warmup_steps = max(1, round(args.warmup_frac * total_steps))
     eval_every = args.eval_every or max(1, total_steps // 10)
     tokens_per_step = rows_per_update * cfg.max_seq_len
-    real_tokens = int(sum(train_data.lengths)) * args.epochs
+    mixture = mixture_stats(plans, sources, train_data.lengths) if sources is not None else None
 
     optimizer = make_optimizer(model, args)
     scaler = torch.amp.GradScaler(device.type, enabled=(device.type in {"cuda", "mps"} and dtype == torch.float16))
@@ -423,8 +513,9 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
                  "dataset": data_meta.get("dataset"), "train_conversations": train_data.count,
                  "train_tokens_per_epoch": int(sum(train_data.lengths)),
                  "dev_eval_conversations": dev_data.count},
-        "packing": {"rows": len(plans), "rows_per_update": rows_per_update, "dropped_rows": dropped_rows,
-                    "efficiency": real_tokens / max(1, len(plans) * capacity)},
+        "packing": {"rows": len(plans) + dropped_rows, "rows_per_update": rows_per_update,
+                    "dropped_rows": dropped_rows, "efficiency": packing_efficiency},
+        "mixture": {"upsample": args.upsample, "total_updates": args.total_updates, "seen_by_source": mixture},
         "schedule": {"total_steps": total_steps, "run_steps": run_steps, "warmup_steps": warmup_steps,
                      "eval_every": eval_every, "tokens_per_step": tokens_per_step,
                      "adamw_peak_lr": args.lr * args.lr_scale,
@@ -434,10 +525,15 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
     }
     (args.out_dir / "run_config.json").write_text(json.dumps(run_config, indent=2) + "\n")
     print(f"device {device}, dtype {dtype}, parameters {n_params:,}, compile {args.compile}")
-    print(f"train: {train_data.count:,} conversations x {args.epochs} epoch(s) -> {len(plans):,} rows, "
+    print(f"train: {train_data.count:,} conversations x {args.epochs} epoch(s) -> {len(plans) + dropped_rows:,} rows, "
           f"packing efficiency {run_config['packing']['efficiency']:.1%}")
     print(f"updates: {total_steps:,} ({rows_per_update} rows = {tokens_per_step:,} token slots each), "
           f"warmup {warmup_steps}, running {run_steps}; loss on {args.loss_on}")
+    if args.upsample or args.total_updates:
+        print(f"mixture: upsample {args.upsample or 'none'}, dropped rows {dropped_rows:,}")
+        for name, stats in (mixture or {}).items():
+            print(f"  {name:28s} {stats['conversations']:8,} seen ({stats['unique_conversations']:,} unique) "
+                  f"| {stats['token_share']:6.1%} of tokens")
 
     def run_evaluation(step: int) -> dict:
         record = {"dev": evaluate_masked(model, dev_data, dev_rows, args.micro_batch, device, dtype)}
@@ -518,7 +614,8 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
     final_path = args.out_dir / "final.pt"
     sft_info = {"base_checkpoint": base_info, "data_metadata_sha256": run_config["data"]["metadata_sha256"],
                 "loss_on": args.loss_on, "updates": run_steps, "total_planned_updates": total_steps,
-                "train_conversations": train_data.count, "epochs": args.epochs}
+                "train_conversations": train_data.count, "epochs": args.epochs,
+                "upsample": args.upsample, "total_updates": args.total_updates}
     save_checkpoint(final_path, model, run_steps - 1, tokens_per_step, sft_info)
     seconds = time.time() - started
     summary = {
@@ -526,6 +623,7 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
         "loss_on": args.loss_on, "lr_scale": args.lr_scale, "optimizer": args.optimizer,
         "updates": run_steps, "completed_full_schedule": run_steps == total_steps,
         "train_conversations": train_data.count, "epochs": args.epochs,
+        "upsample": args.upsample, "dropped_rows": dropped_rows,
         "train_token_slots": run_steps * tokens_per_step,
         "before": {"evaluation": first_eval, "sample": first_sample},
         "after": {"evaluation": last_eval, "sample": last_sample},

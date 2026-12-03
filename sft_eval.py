@@ -4,7 +4,8 @@ One run evaluates one checkpoint with a fixed chat template and greedy decoding,
 so the base model and every SFT model are measured the same way:
 
   1. test answer loss: cross-entropy on the assistant tokens of the untouched
-     test split prepared by sft_data.py (same masked loss as sft_train.py);
+     test split prepared by sft_data.py (same masked loss as sft_train.py),
+     overall and for each source subset of the dataset;
   2. IFEval: 541 prompts, answers generated in chat format, scored with the
      official instruction checkers shipped with lm-evaluation-harness
      (prompt-level and instruction-level, strict and loose);
@@ -42,7 +43,7 @@ import torch
 import torch.nn.functional as F
 
 from model import MiniPLE, MiniPLEConfig
-from sft_train import PackedConversations, evaluate_masked
+from sft_train import PackedConversations, evaluate_masked, load_sources
 from train import autocast_context, choose_dtype, sha256_file
 from validation_reference import TOKENIZER_SHA256
 
@@ -306,6 +307,15 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
         report["test_loss"] = {**evaluate_masked(model, test, test.plan(), args.batch_rows, device, dtype),
                                "conversations": test.count}
         print(f"test answer loss {report['test_loss']['loss']:.4f} on {test.count:,} conversations", flush=True)
+        if (args.data_dir / "test_sources.json").exists():  # where a data-mixture change helps or hurts
+            sources = load_sources(args.data_dir, "test", test.count)
+            by_source = {}
+            for name in sorted(set(sources)):
+                subset = [i for i, s in enumerate(sources) if s == name]
+                by_source[name] = {**evaluate_masked(model, test, test.plan(subset), args.batch_rows, device, dtype),
+                                   "conversations": len(subset)}
+                print(f"  {name:28s} {by_source[name]['loss']:.4f} ({len(subset):,} conversations)", flush=True)
+            report["test_loss"]["by_source"] = by_source
 
     # 2) Generation: BF16 weights on CUDA for the KV generator.
     backend = args.backend if args.backend != "auto" else ("kv" if device.type == "cuda" else "simple")
