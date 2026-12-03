@@ -1,6 +1,6 @@
 # Proposta di esperimento — Traccia E (instruction tuning)
 
-> **Bozza, aggiornata al 03/12/2026** con i risultati dell'esperimento principale, l'analisi degli errori e la pre-registrazione dell'esperimento successivo (più esempi con vincoli). Le parti **[DA COMPLETARE]** richiedono informazioni che ancora non abbiamo (nomi, budget del docente). Le scelte segnate con *(proposta)* sono ancora da confermare.
+> **Bozza, aggiornata al 03/12/2026** con i risultati dell'esperimento principale, l'analisi degli errori e l'esperimento successivo (più esempi con vincoli), pre-registrato e poi eseguito. Le parti **[DA COMPLETARE]** richiedono informazioni che ancora non abbiamo (nomi, budget del docente). Le scelte segnate con *(proposta)* sono ancora da confermare.
 
 - **Team / autori:** [DA COMPLETARE: nomi]
 
@@ -195,6 +195,34 @@ Valutazione eseguita una sola volta alla fine, con decodifica greedy (massimo 51
   - Un solo seed: il bootstrap misura la variabilità dei prompt, non quella del training. Come riferimento, i due bracci principali differiscono di 1,1 punti. Se il budget lo permette, si ripete con il seed 1338.
 - **Costo stimato:** circa 1,3 ore di training e 0,5 ore di valutazione (`run_improve.sh`).
 
+### Risultati dell'esperimento successivo (03/12/2026)
+
+**Correzione sulla dose.** Le stime del 7,5% delle conversazioni e del 2,1% dei token venivano dal pilota dei dati, che leggeva al massimo 5.000 righe per fonte e quindi sovrastimava le fonti piccole. Nei dati completi `smol-contraints` è il 4,2% delle conversazioni del controllo (17.593) e circa l'1% dei token. Con il fattore 4 il trattamento lo ha visto 70.137 volte, cioè il **3,9% dei token**, non circa l'8% come previsto. A parità di aggiornamenti (5.589) sono state scartate a caso 589 righe su 179.437 (0,3%).
+
+| | SFT-risposte (controllo) | SFT-vincoli×4 |
+|---|---:|---:|
+| IFEval prompt strict | 0,131 | 0,135 |
+| IFEval prompt loose | 0,153 | 0,165 |
+| IFEval instruction strict | 0,246 | 0,259 |
+| IFEval instruction loose | 0,275 | 0,305 |
+| IFEval prompt strict, se copiare la domanda conta come errore | 0,107 | 0,116 |
+| Risposte che si fermano da sole (IFEval / prompt di test) | 61,9% / 92,0% | 60,6% / 89,0% |
+| Loss delle risposte sul test (tutte le fonti) | 1,134 | 1,135 |
+| Loss sul test di `smol-contraints` | 1,218 | **1,092** |
+| Loss L2 congelata | 3,330 | 3,330 |
+| ARC-Easy acc / ARC-Challenge acc_norm | 51,8 / 24,9 | 52,1 / 25,7 |
+| HellaSwag acc_norm / PIQA acc | 36,5 / 63,6 | 36,6 / 65,0 |
+| Ore GPU (training) | 1,30 | 1,52 |
+
+- **Previsione principale non confermata.** Prompt strict +0,4 punti, IC 95% da −2,4 a +3,3 (32 prompt risolti solo dal trattamento, 30 solo dal controllo). Risultato nullo.
+- **Previsione 1, confermata solo in parte.** Su 4 gruppi di categorie indicati in anticipo, migliora solo quello del **formato** (`detectable_format`): da 0,344 a **0,471**, cioè +12,7 punti, con IC 95% da +5,1 a +20,5 (bootstrap appaiato sui prompt, 157 istruzioni). Crescono elenchi puntati (0,26 → 0,39), sezioni multiple (0,36 → 0,57), sezioni evidenziate (0,35 → 0,48) e JSON (0 → 0,06). Maiuscole/minuscole, inizio/fine e punteggiatura restano invariate entro il rumore. Su tutte le istruzioni la differenza strict è +1,3 punti (IC da −1,4 a +4,1). Script: `ifeval_analysis.py --compare`.
+- **Previsione 2, nella direzione attesa ma non testata.** Il punteggio in cui copiare la domanda conta come errore sale da 0,107 a 0,116.
+- **Previsione 3, confermata.** La loss di test scende di 0,126 su `smol-contraints`; sulle altre fonti cambia al massimo di ±0,02 (`everyday-conversations` −0,022, tutte le altre entro ±0,003).
+- **Previsione 4, confermata.** L2 è identica (3,3296 contro 3,3302) e i benchmark sono uguali o un po' migliori (PIQA +1,4 punti).
+- **Previsione 5, non confermata.** La percentuale di risposte che si fermano da sole non sale (60,6% contro 61,9%), e i cicli restano il difetto principale (166 risposte su 213 arrivate al limite).
+- **Interpretazione:** più esempi con vincoli insegnano davvero il formato richiesto (elenchi, sezioni) senza costi su resto e dimenticanza. Questo però non basta a far passare più prompt interi, perché un prompt IFEval contiene spesso più istruzioni e il modello continua a fallire quelle di altro tipo (minuscole, virgolette, frase finale) e a non fermarsi. La dose effettiva (3,9% dei token) è stata circa la metà di quella pianificata. Un fattore più alto è una continuazione naturale, ma va pre-registrato come nuovo esperimento.
+- **Limiti:** un solo seed: il bootstrap misura la variabilità dei prompt, non quella del training. Il gruppo "formato" era tra quelli indicati in anticipo, ma è uno di 4 confronti. Con la correzione di Bonferroni (IC al 98,75%) l'intervallo va da +3,2 a +22,6 punti: resta sopra zero.
+
 ## Domande per il docente
 
 1. Quante ore GPU abbiamo e qual è la scadenza?
@@ -215,4 +243,4 @@ Valutazione eseguita una sola volta alla fine, con decodifica greedy (massimo 51
 | SFT-tutto (ablation) | Loss su tutti i token, lr-scale 0,3, 1 epoca | 1337 | 366M slot | 1,31 | ✅ dev 1,891 → 1,143; L2 2,799 → 3,232 | Valutazione finale |
 | valutazione | Base e 2 bracci: test, IFEval, benchmark, bootstrap appaiato | — | — | circa 1 | ✅ IFEval 0,131 contro 0,120: +1,1 punti, IC da −1,5 a +3,7, risultato nullo | Analisi degli errori |
 | analisi-errori | Copia della domanda, categorie IFEval, cicli (`ifeval_analysis.py`) | — | — | 0 (Mac) | ✅ Il base copia la domanda in 418/541 risposte; la SFT non si ferma nel 38% dei casi (87% cicli) | Esperimento vincoli×4 |
-| SFT-vincoli×4 | `smol-contraints` visto 4 volte, stesso calcolo del controllo (5.589 aggiornamenti) | 1337 | 366M slot | circa 1,3 (stima) | pianificato | Confronto con SFT-risposte |
+| SFT-vincoli×4 | `smol-contraints` visto 4 volte, stesso calcolo del controllo (5.589 aggiornamenti) | 1337 | 366M slot | 1,52 | ✅ IFEval 0,135 contro 0,131 (IC da −2,4 a +3,3): nullo. Formato +12,7 punti (IC da +5,1 a +20,5); loss sui vincoli 1,218 → 1,092; nessuna dimenticanza in più | Report; eventuale secondo seed |
