@@ -245,6 +245,42 @@ Valutazione eseguita una sola volta alla fine, con decodifica greedy (massimo 51
   - l'esperimento "vincoli ×4" è stato deciso dopo aver visto le risposte IFEval, quindi per gli esperimenti successivi IFEval ha fatto anche da set di sviluppo. Lo dichiariamo. Questo set, scritto prima di vedere qualsiasi sua risposta, è la verifica intatta.
 - **Prima dell'uso:** nessuna risposta è ancora stata generata. Si generano le risposte di tutti i modelli con lo stesso comando, nella prossima sessione GPU.
 
+## Terzo esperimento (pre-registrato il 04/12/2026, prima di eseguirlo): vincoli sintetici verificati
+
+- **Osservazione** (analisi delle risposte IFEval di SFT-vincoli×4):
+  - circa un quarto delle istruzioni IFEval riguarda tipi che nei dati SFT non compaiono quasi mai. Su 372 conversazioni con vincoli del pilota: nessuna con "tutto tra virgolette" o "ripeti la richiesta", 1 con "niente virgole", 2 con JSON;
+  - su questi tipi il modello è vicino a zero;
+  - "vincoli ×4" ha migliorato solo i tipi già presenti nei dati;
+  - i prompt con 2 o più istruzioni passano solo nel 3–5% dei casi, contro il 21% di quelli con un'istruzione.
+- **Ipotesi:** il modello sbaglia questi vincoli perché non li ha mai visti, non perché è troppo piccolo per eseguirli. Aggiungere esempi corretti di questi tipi li fa imparare, senza peggiorare il resto.
+- **Dati sintetici** (`sft_synth.py`, nessun modello esterno):
+  - 24.000 conversazioni costruite da conversazioni reali a un solo turno di `smol-magpie-ultra-short` e `openhermes-50k` (risposte da 30 a 400 token, domande fino a 200 token, niente codice), ognuna usata una volta sola;
+  - a ciascuna si aggiunge un'istruzione con parole nostre (5–6 formulazioni per tipo) e la risposta si trasforma con una regola: tutto minuscolo, virgole tolte, tutto tra virgolette, domanda copiata all'inizio, risposta dentro un oggetto JSON, frase finale esatta;
+  - il 75% ha un vincolo (6 tipi in parti uguali) e il 25% due vincoli compatibili (5 coppie in parti uguali);
+  - ogni esempio è verificato con gli stessi controlli strict del set pre-registrato; quelli che non passano vengono scartati;
+  - si scartano anche formulazioni ed esempi che condividono 6 parole consecutive con un prompt IFEval o con `eval/fixed_prompts.jsonl`;
+  - dev e test vengono copiati identici.
+- **Controllo:** SFT-vincoli×4 (già allenato e valutato).
+- **Trattamento:** identico (loss solo sulle risposte, lr-scale 0,3, seed 1337, `--upsample smol-contraints=4`, **5.589 aggiornamenti**), con i dati di `data/sft_synth`, cioè l'originale più i sintetici. A parità di calcolo, le righe in eccesso vengono scartate a caso.
+- **Gruppi pre-registrati di istruzioni IFEval** (`ifeval_analysis.py`):
+  - *allenati* (230 istruzioni): `english_lowercase`, `no_comma`, `quotation`, `repeat_prompt`, `json_format`, `end_checker`. Livello del controllo: **0,065**;
+  - *di controllo* (119 istruzioni, non toccati dai sintetici): `english_capital`, `two_responses`, `response_language`, `number_paragraphs`, `nth_paragraph_first_word`. Livello del controllo: **0,050**.
+- **Previsione principale:** IFEval prompt strict sopra quello del controllo (0,135), con IC 95% del bootstrap appaiato che non contiene lo zero.
+- **Previsione sul meccanismo:**
+  - le istruzioni del gruppo *allenati* migliorano, con IC che non contiene lo zero;
+  - il gruppo *di controllo* cambia molto meno, con IC che contiene lo zero;
+  - lo stesso schema compare nei gruppi `treated` e `control` del set pre-registrato.
+- **Previsioni secondarie:**
+  - la loss di test sulle fonti originali non peggiora di più di 0,02;
+  - L2 e benchmark restano entro circa 1 punto;
+  - il punteggio umano sui prompt aperti non scende di più di 0,5 su 6.
+- **Ipotesi rifiutata:** il gruppo *allenati* non migliora (IC con lo zero). Oppure migliorano allo stesso modo anche i tipi di controllo: in quel caso il guadagno non viene dalla copertura dei dati e lo diremo.
+- **Limiti dichiarati in anticipo:**
+  - prendiamo di mira di proposito tipi di istruzione noti di IFEval, quindi su IFEval il guadagno misura soprattutto la copertura;
+  - la generalizzazione a formulazioni nuove si giudica sul set pre-registrato;
+  - un solo seed.
+- **Costo stimato:** circa 0,2 ore per i dati, 1,5 ore di training, 0,7 ore per valutazione e risposte ai 38 prompt di tutti i modelli (`run_synth.sh`).
+
 ## Domande per il docente
 
 1. Quante ore GPU abbiamo e qual è la scadenza?
@@ -267,3 +303,4 @@ Valutazione eseguita una sola volta alla fine, con decodifica greedy (massimo 51
 | analisi-errori | Copia della domanda, categorie IFEval, cicli (`ifeval_analysis.py`) | — | — | 0 (Mac) | ✅ Il base copia la domanda in 418/541 risposte; la SFT non si ferma nel 38% dei casi (87% cicli) | Esperimento vincoli×4 |
 | SFT-vincoli×4 | `smol-contraints` visto 4 volte, stesso calcolo del controllo (5.589 aggiornamenti) | 1337 | 366M slot | 1,52 | ✅ IFEval 0,135 contro 0,131 (IC da −2,4 a +3,3): nullo. Formato +12,7 punti (IC da +5,1 a +20,5); loss sui vincoli 1,218 → 1,092; nessuna dimenticanza in più | Set di prompt pre-registrato, poi vincoli sintetici |
 | prompt-set | 38 prompt e griglia pre-registrati (`eval/`), nessuna risposta generata | — | — | 0 (Mac) | ✅ salvato su Git prima dell'uso | Generare le risposte di tutti i modelli |
+| SFT-sintetici | Vincoli×4 + 24.000 esempi sintetici verificati, stesso calcolo (5.589 aggiornamenti) | 1337 | 366M slot | circa 1,5 (stima) | pre-registrato | Confronto con SFT-vincoli×4 |

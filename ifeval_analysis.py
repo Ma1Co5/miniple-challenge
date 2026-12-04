@@ -15,6 +15,12 @@ import re
 from pathlib import Path
 
 IFEVAL_REVISION = "966cd89545d6b6acfd7638bc708b98261ca58e84"
+# Preregistered groups for the synthetic-constraint experiment (PROPOSAL.md, 04/12/2026):
+# instruction types the synthetic data teaches, and types it does not touch (within-benchmark control).
+PREREG_TREATED = ("change_case:english_lowercase", "punctuation:no_comma", "startend:quotation",
+                  "combination:repeat_prompt", "detectable_format:json_format", "startend:end_checker")
+PREREG_CONTROL = ("change_case:english_capital", "combination:two_responses", "language:response_language",
+                  "length_constraints:number_paragraphs", "length_constraints:nth_paragraph_first_word")
 
 
 def instruction_ids(input_data):
@@ -79,6 +85,8 @@ def category_bootstrap(run_a, run_b, ids, samples=10000, seed=0):
     groups = {"all": lambda iid: True}
     for iid in {i.split(":")[0] for k in keys for i in ids[k]}:
         groups[iid] = lambda i, c=iid: i.split(":")[0] == c
+    groups["prereg_treated"] = lambda i: i in PREREG_TREATED
+    groups["prereg_control"] = lambda i: i in PREREG_CONTROL
     result = {}
     for name, select in sorted(groups.items()):
         per_prompt = []
