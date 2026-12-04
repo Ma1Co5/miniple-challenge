@@ -38,7 +38,10 @@ def write_source(directory: Path, count: int = 60) -> Path:
     for split, n in (("train", count), ("dev", 3), ("test", 3)):
         examples = []
         for i in range(n):
-            turns = [{"role": "user", "content": QUESTIONS[i % len(QUESTIONS)] + f" ({i})"},
+            question = QUESTIONS[i % len(QUESTIONS)] + f" ({i})"
+            if i % 10 == 5:  # merged system prompt: never used as a base
+                question = "You are a helpful assistant.\n\n" + question
+            turns = [{"role": "user", "content": question},
                      {"role": "assistant", "content": ANSWER}]
             if split == "train" and i % 10 == 9:  # some multi-turn conversations: never used as a base
                 turns += [{"role": "user", "content": "And then?"}, {"role": "assistant", "content": "Done."}]
@@ -79,6 +82,8 @@ class TransformTests(unittest.TestCase):
         self.assertIn(phrase, end["user"])  # the instruction shows the phrase exactly as required
         with self.assertRaises(ValueError):
             sft_synth.make_example("q", ANSWER, ("json", "quoted"), rng)
+        self.assertTrue(sft_synth.SYSTEM_LIKE.match("You are an AI assistant. Answer this."))
+        self.assertIsNone(sft_synth.SYSTEM_LIKE.match("What are you doing today?"))
 
     def test_plan_has_equal_shares(self):
         plan = sft_synth.plan_kinds(120, random.Random(0))
@@ -109,7 +114,8 @@ class BuildTests(unittest.TestCase):
             bases = [e["base_index"] for e in examples]
             self.assertEqual(len(bases), len(set(bases)))  # each base conversation used once
             self.assertTrue(all(sources[i] == "smol-magpie-ultra-short" for i in bases))
-            self.assertTrue(all(i % 10 != 9 for i in bases))  # never multi-turn
+            self.assertTrue(all(i % 10 not in (5, 9) for i in bases))  # never multi-turn or system-like
+            self.assertGreater(skipped["system_prompt"], 0)
             self.assertGreater(skipped["not_single_turn"] + skipped["overlaps_excluded_prompt"], 0)
             for e in examples:  # mask: answer tokens and <|assistant_end|> only
                 ids, mask = e["ids"], e["mask"]

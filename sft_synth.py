@@ -6,6 +6,10 @@ exact closing phrase). This script writes a copy of a prepared data directory
 (sft_data.py) whose train split also contains synthetic conversations of those
 types. Each one is built from a real single-turn train conversation:
 
+  0. base conversations: single turn, answer of 30-600 tokens without code,
+     question of at most 200 tokens that does not start with a merged system
+     prompt ("You are ..."); for "repeat the request", a one-paragraph
+     question of at most 80 words;
   1. an instruction written by us is added to the user message
      (before or after the question; our own wording, see TEMPLATES);
   2. the assistant answer is transformed by a deterministic rule
@@ -97,6 +101,8 @@ PHRASES = ("Thanks for reading.", "I hope that answers your question.", "Have a 
            "Good luck with it.", "End of answer.", "Feel free to ask more.", "That covers the basics.",
            "Take care.")
 JSON_KEYS = ("answer", "response", "reply")
+SYSTEM_LIKE = re.compile(r"\s*(you are|you're|as an ai|act as)\b", re.I)
+REPEAT_MAX_WORDS = 80  # "repeat the request" only for short one-paragraph questions, as in IFEval
 
 
 def lowercase(text: str) -> str:
@@ -188,7 +194,7 @@ def build_synthetic(tokens: np.ndarray, offsets: np.ndarray, sources: Sequence[s
                     chat: dict, encode: sft_data.Encoder, decode: Callable[[list[int]], str], seed: int,
                     contamination: Optional[sft_data.ContaminationFilter], max_tokens: int = 2048,
                     base_sources: Sequence[str] = BASE_SOURCES, max_user_tokens: int = 200,
-                    answer_tokens: tuple[int, int] = (30, 400)) -> tuple[list[dict], Counter]:
+                    answer_tokens: tuple[int, int] = (30, 600)) -> tuple[list[dict], Counter]:
     """Synthetic examples with their token ids and mask; each base conversation is used at most once."""
     rng = random.Random(seed)
     check_templates(contamination)
@@ -222,6 +228,12 @@ def build_synthetic(tokens: np.ndarray, offsets: np.ndarray, sources: Sequence[s
                 continue
             if "```" in answer or not re.search(r"[A-Za-z]", answer):
                 skipped["code_or_no_letters"] += 1
+                continue
+            if SYSTEM_LIKE.match(question):  # merged system prompt: not a plain user request
+                skipped["system_prompt"] += 1
+                continue
+            if "repeat_request" in kinds and ("\n\n" in question.strip() or len(question.split()) > REPEAT_MAX_WORDS):
+                skipped["too_long_to_repeat"] += 1
                 continue
             example = make_example(question, answer, kinds, rng)
             if example is None:

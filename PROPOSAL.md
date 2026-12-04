@@ -254,7 +254,12 @@ Valutazione eseguita una sola volta alla fine, con decodifica greedy (massimo 51
   - i prompt con 2 o più istruzioni passano solo nel 3–5% dei casi, contro il 21% di quelli con un'istruzione.
 - **Ipotesi:** il modello sbaglia questi vincoli perché non li ha mai visti, non perché è troppo piccolo per eseguirli. Aggiungere esempi corretti di questi tipi li fa imparare, senza peggiorare il resto.
 - **Dati sintetici** (`sft_synth.py`, nessun modello esterno):
-  - 24.000 conversazioni costruite da conversazioni reali a un solo turno di `smol-magpie-ultra-short` e `openhermes-50k` (risposte da 30 a 400 token, domande fino a 200 token, niente codice), ognuna usata una volta sola;
+  - 24.000 conversazioni costruite da conversazioni reali a un solo turno di `smol-magpie-ultra-short` e `openhermes-50k`, ognuna usata una volta sola. Filtri:
+    - risposte da 30 a 600 token, senza codice;
+    - domande fino a 200 token che non iniziano con un messaggio di sistema ("You are…");
+    - per "ripeti la richiesta", solo domande di un paragrafo e al massimo 80 parole.
+
+    *Modifica prima dell'esecuzione (04/12/2026)*: nella prova sui dati del pilota il limite iniziale di 400 token lasciava troppe poche conversazioni `magpie` (meno dell'1%) e alcune domande contenevano messaggi di sistema. Abbiamo cambiato solo i filtri, senza aver visto alcun risultato del modello;
   - a ciascuna si aggiunge un'istruzione con parole nostre (5–6 formulazioni per tipo) e la risposta si trasforma con una regola: tutto minuscolo, virgole tolte, tutto tra virgolette, domanda copiata all'inizio, risposta dentro un oggetto JSON, frase finale esatta;
   - il 75% ha un vincolo (6 tipi in parti uguali) e il 25% due vincoli compatibili (5 coppie in parti uguali);
   - ogni esempio è verificato con gli stessi controlli strict del set pre-registrato; quelli che non passano vengono scartati;
