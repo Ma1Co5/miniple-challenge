@@ -42,18 +42,18 @@ print(c)
 assert c == {'train': 423699, 'dev': 11246, 'test': 11492}, 'dati diversi da quelli dei run precedenti'
 PY
 
-echo "=== 5. Dati sintetici con vincoli (24.000 conversazioni) ==="
-[ -f data/sft_synth/metadata.json ] || python sft_synth.py --src data/sft_smoltalk --out data/sft_synth --n 24000 \
+echo "=== 5. Dati sintetici con vincoli (10.000 conversazioni, viste 2 volte nel training) ==="
+[ -f data/sft_synth/metadata.json ] || python sft_synth.py --src data/sft_smoltalk --out data/sft_synth --n 10000 \
     --exclude-prompts eval/ifeval_prompts.jsonl --exclude-prompts eval/fixed_prompts.jsonl
 python -c "import json; m=json.load(open('data/sft_synth/metadata.json'))['synthetic']; print(m['conversations'], 'conversazioni,', m['tokens'], 'token;', m['by_kind'])"
 
-echo "=== 6. Training: vincoli x4 + sintetici, $CONTROL_UPDATES aggiornamenti come il controllo ==="
+echo "=== 6. Training: vincoli x4 + sintetici x2, $CONTROL_UPDATES aggiornamenti come il controllo ==="
 if [ -f runs/$RUN/summary.json ]; then
   echo "--- runs/$RUN gia' finito, salto"
 else
   rm -rf runs/$RUN
   python sft_train.py --data-dir data/sft_synth --out-dir runs/$RUN --loss-on assistant --lr-scale 0.3 \
-      --upsample smol-contraints=4 --total-updates $CONTROL_UPDATES
+      --upsample smol-contraints=4 --upsample synth-constraints=2 --total-updates $CONTROL_UPDATES
 fi
 
 echo "=== 7. Valutazione completa del nuovo modello ==="

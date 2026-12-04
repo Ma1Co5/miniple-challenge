@@ -24,7 +24,7 @@ prompt file (IFEval prompts and eval/fixed_prompts.jsonl). Dev and test are
 copied byte for byte; the original train conversations keep their order and the
 synthetic ones are appended with source "synth-constraints".
 
-    python sft_synth.py --src data/sft_smoltalk --out data/sft_synth --n 24000 \\
+    python sft_synth.py --src data/sft_smoltalk --out data/sft_synth --n 10000 \\
         --exclude-prompts eval/ifeval_prompts.jsonl --exclude-prompts eval/fixed_prompts.jsonl
 """
 from __future__ import annotations
@@ -296,7 +296,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--src", type=Path, default=Path("data/sft_smoltalk"))
     p.add_argument("--out", type=Path, default=Path("data/sft_synth"))
-    p.add_argument("--n", type=int, default=24000)
+    p.add_argument("--n", type=int, default=10000)
     p.add_argument("--seed", type=int, default=1337)
     p.add_argument("--ngram", type=int, default=6, help="Overlap length with --exclude-prompts")
     p.add_argument("--exclude-prompts", type=Path, action="append", default=[])
