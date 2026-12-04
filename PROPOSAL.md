@@ -286,6 +286,52 @@ Valutazione eseguita una sola volta alla fine, con decodifica greedy (massimo 51
   - un solo seed.
 - **Costo stimato:** circa 0,2 ore per i dati, 1,5 ore di training, 0,7 ore per valutazione e risposte ai 38 prompt di tutti i modelli (`run_synth.sh`).
 
+### Risultati del terzo esperimento (04/12/2026)
+
+Dati effettivi: 10.000 conversazioni sintetiche, viste 19.869 volte nel training (9.999 uniche: una è finita tra le righe scartate a caso per tenere uguale il calcolo), pari all'1,7% dei token. `smol-contraints` è stato visto 69.915 volte, come nel controllo.
+
+| | SFT-vincoli×4 (controllo) | SFT-sintetici |
+|---|---:|---:|
+| **IFEval prompt strict** | 0,135 | **0,170** |
+| IFEval prompt loose | 0,165 | 0,201 |
+| IFEval instruction strict / loose | 0,259 / 0,305 | 0,294 / 0,324 |
+| IFEval prompt strict, se copiare la domanda conta come errore | 0,116 | 0,139 |
+| Risposte che si fermano da sole (IFEval / prompt di test) | 60,6% / 89,0% | 59,1% / 90,5% |
+| Loss delle risposte sul test | 1,135 | 1,136 |
+| Loss L2 congelata | 3,330 | 3,328 |
+| ARC-Easy acc / ARC-Challenge acc_norm | 52,1 / 25,7 | 52,4 / 26,1 |
+| HellaSwag acc_norm / PIQA acc | 36,6 / 65,0 | 36,9 / 64,7 |
+
+- **Previsione principale confermata.** Prompt strict **+3,5 punti**, IC 95% **da +0,6 a +6,5** (43 prompt risolti solo dal nuovo modello, 24 solo dal controllo). È il primo miglioramento del progetto con intervallo tutto sopra zero. Anche il prompt loose sale: +3,7, IC da +0,4 a +6,8.
+- **Previsione sul meccanismo confermata.**
+  - Istruzioni del gruppo *allenati*: da 0,065 a **0,130**, cioè +6,5 punti, IC da +1,3 a +11,6.
+  - Gruppo *di controllo*: da 0,050 a 0,042, cioè −0,8 punti, IC da −5,1 a +3,4: invariato.
+
+  Il guadagno è dove abbiamo aggiunto dati e non altrove, quindi è coerente con l'ipotesi della copertura.
+- **Dentro il gruppo *allenati*** il guadagno non è uniforme:
+  - tutto minuscolo: 0,00 → **0,15**;
+  - tutto tra virgolette: 0,07 → **0,22**;
+  - niente virgole: 0,12 → 0,15;
+  - ripeti la richiesta: 0,00 → 0,02;
+  - JSON: 0,06 → 0,06;
+  - frase finale: 0,12 → 0,12.
+
+  Le regole "globali e semplici" (maiuscole/minuscole, virgolette) si imparano. Ripetere la richiesta, JSON e frase finale quasi no: richiedono di copiare o strutturare testo esattamente, e i cicli impediscono spesso di arrivare alla fine della risposta.
+- **Previsioni secondarie:**
+  - L2 e benchmark confermate: identici o leggermente migliori;
+  - loss di test confermata per le fonti grandi (entro ±0,011). Superano la soglia di 0,02 due fonti piccole: `explore-instruct-rewrite` +0,039 e `everyday-conversations` +0,020. Lo riportiamo come deviazione dalla previsione;
+  - punteggio umano sui prompt aperti: da fare, con la valutazione alla cieca.
+- **Set pre-registrato (controlli automatici):** strict 0,192 contro 0,077 del controllo.
+  - Gruppo `treated`: 2/12 (T07 ripeti la domanda, T10 JSON) contro 0/12 di tutti gli altri SFT.
+  - Gruppo `control`: 1/5 come tutti.
+  - Gruppo `mixed`: 0/4 come tutti.
+
+  Il base fa 4/12 su `treated` copiando la domanda: passa così i prompt "ripeti la domanda", senza rispondere. Con 12 prompt per gruppo la differenza è nella direzione prevista ma non è conclusiva. La conferma su formulazioni nuove resta limitata, e la griglia umana è ancora da fare.
+- **Limiti:**
+  - un solo seed;
+  - i tipi allenati sono stati scelti guardando IFEval, quindi su IFEval il guadagno misura soprattutto la copertura dei dati;
+  - i cicli restano il difetto principale: 174 risposte su 221 arrivate al limite di 512 token.
+
 ## Domande per il docente
 
 1. Quante ore GPU abbiamo e qual è la scadenza?
@@ -308,4 +354,4 @@ Valutazione eseguita una sola volta alla fine, con decodifica greedy (massimo 51
 | analisi-errori | Copia della domanda, categorie IFEval, cicli (`ifeval_analysis.py`) | — | — | 0 (Mac) | ✅ Il base copia la domanda in 418/541 risposte; la SFT non si ferma nel 38% dei casi (87% cicli) | Esperimento vincoli×4 |
 | SFT-vincoli×4 | `smol-contraints` visto 4 volte, stesso calcolo del controllo (5.589 aggiornamenti) | 1337 | 366M slot | 1,52 | ✅ IFEval 0,135 contro 0,131 (IC da −2,4 a +3,3): nullo. Formato +12,7 punti (IC da +5,1 a +20,5); loss sui vincoli 1,218 → 1,092; nessuna dimenticanza in più | Set di prompt pre-registrato, poi vincoli sintetici |
 | prompt-set | 38 prompt e griglia pre-registrati (`eval/`), nessuna risposta generata | — | — | 0 (Mac) | ✅ salvato su Git prima dell'uso | Generare le risposte di tutti i modelli |
-| SFT-sintetici | Vincoli×4 + 10.000 esempi sintetici verificati (visti 2 volte), stesso calcolo (5.589 aggiornamenti) | 1337 | 366M slot | circa 1,5 (stima) | pre-registrato | Confronto con SFT-vincoli×4 |
+| SFT-sintetici | Vincoli×4 + 10.000 esempi sintetici verificati (visti 2 volte), stesso calcolo (5.589 aggiornamenti) | 1337 | 366M slot | circa 1,5 | ✅ IFEval 0,135 → 0,170 (IC da +0,6 a +6,5); allenati +6,5 punti (IC da +1,3 a +11,6), controllo invariato; L2 e benchmark invariati | Valutazione umana alla cieca; report |
