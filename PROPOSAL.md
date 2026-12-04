@@ -22,7 +22,7 @@
     - IFEval instruction-level (strict e loose), riportate separatamente dal prompt-level;
     - CE sui token delle risposte del test interno, misurata sugli stessi token per entrambi i bracci;
     - mantenimento delle capacità: CE L2 congelata (base 50B: 2,799718) e i 4 benchmark (base 50B: HellaSwag acc_norm 39,23; PIQA acc 67,95; ARC-Easy acc 58,38; ARC-Challenge acc_norm 27,65; valori forniti, da rimisurare);
-    - un set fisso di [DA COMPLETARE, *(proposta)* 30] prompt con griglia di valutazione scritta prima di vedere i risultati.
+    - un set fisso di **38 prompt pre-registrati** con griglia di valutazione (`eval/fixed_prompts.jsonl`, `eval/RUBRIC.md`), salvato su Git il 04/12/2026 prima di generare le risposte (vedi sotto).
 
 - **Controllo e trattamento:**
 
@@ -223,6 +223,28 @@ Valutazione eseguita una sola volta alla fine, con decodifica greedy (massimo 51
 - **Interpretazione:** più esempi con vincoli insegnano davvero il formato richiesto (elenchi, sezioni) senza costi su resto e dimenticanza. Questo però non basta a far passare più prompt interi, perché un prompt IFEval contiene spesso più istruzioni e il modello continua a fallire quelle di altro tipo (minuscole, virgolette, frase finale) e a non fermarsi. La dose effettiva (3,9% dei token) è stata circa la metà di quella pianificata. Un fattore più alto è una continuazione naturale, ma va pre-registrato come nuovo esperimento.
 - **Limiti:** un solo seed: il bootstrap misura la variabilità dei prompt, non quella del training. Il gruppo "formato" era tra quelli indicati in anticipo, ma è uno di 4 confronti. Con la correzione di Bonferroni (IC al 98,75%) l'intervallo va da +3,2 a +22,6 punti: resta sopra zero.
 
+## Set di prompt pre-registrato (04/12/2026)
+
+- **File:**
+  - `eval/fixed_prompts.jsonl`, SHA256 `d6db302507824d53d8c437b154360f86a8425ef0b17e0f344f07c6ede91c56c1`;
+  - `eval/RUBRIC.md`, SHA256 `e2bb877414e1cbc458a33d752e71da8328c05cb3a95354e2b3fd1b03ccdeee7a`;
+  - script `fixed_prompts.py` (controlli automatici, foglio di valutazione alla cieca, punteggi e bootstrap).
+- **Contenuto:** 38 prompt in 5 gruppi.
+  - 12 con vincoli che l'esperimento "vincoli sintetici" insegnerà;
+  - 5 con vincoli che non insegnerà (controllo);
+  - 5 con vincoli già presenti nei dati;
+  - 4 con due vincoli insieme;
+  - 12 richieste aperte.
+
+  Nessun prompt condivide 6 parole consecutive con IFEval.
+- **Valutazione:**
+  - controlli automatici strict sui 26 prompt con vincoli;
+  - griglia umana alla cieca su tutti i 38 prompt: tre criteri (istruzioni, contenuto, forma), da 0 a 2 ciascuno.
+- **Perché serve:**
+  - la traccia E lo richiede esplicitamente;
+  - l'esperimento "vincoli ×4" è stato deciso dopo aver visto le risposte IFEval, quindi per gli esperimenti successivi IFEval ha fatto anche da set di sviluppo. Lo dichiariamo. Questo set, scritto prima di vedere qualsiasi sua risposta, è la verifica intatta.
+- **Prima dell'uso:** nessuna risposta è ancora stata generata. Si generano le risposte di tutti i modelli con lo stesso comando, nella prossima sessione GPU.
+
 ## Domande per il docente
 
 1. Quante ore GPU abbiamo e qual è la scadenza?
@@ -243,4 +265,5 @@ Valutazione eseguita una sola volta alla fine, con decodifica greedy (massimo 51
 | SFT-tutto (ablation) | Loss su tutti i token, lr-scale 0,3, 1 epoca | 1337 | 366M slot | 1,31 | ✅ dev 1,891 → 1,143; L2 2,799 → 3,232 | Valutazione finale |
 | valutazione | Base e 2 bracci: test, IFEval, benchmark, bootstrap appaiato | — | — | circa 1 | ✅ IFEval 0,131 contro 0,120: +1,1 punti, IC da −1,5 a +3,7, risultato nullo | Analisi degli errori |
 | analisi-errori | Copia della domanda, categorie IFEval, cicli (`ifeval_analysis.py`) | — | — | 0 (Mac) | ✅ Il base copia la domanda in 418/541 risposte; la SFT non si ferma nel 38% dei casi (87% cicli) | Esperimento vincoli×4 |
-| SFT-vincoli×4 | `smol-contraints` visto 4 volte, stesso calcolo del controllo (5.589 aggiornamenti) | 1337 | 366M slot | 1,52 | ✅ IFEval 0,135 contro 0,131 (IC da −2,4 a +3,3): nullo. Formato +12,7 punti (IC da +5,1 a +20,5); loss sui vincoli 1,218 → 1,092; nessuna dimenticanza in più | Report; eventuale secondo seed |
+| SFT-vincoli×4 | `smol-contraints` visto 4 volte, stesso calcolo del controllo (5.589 aggiornamenti) | 1337 | 366M slot | 1,52 | ✅ IFEval 0,135 contro 0,131 (IC da −2,4 a +3,3): nullo. Formato +12,7 punti (IC da +5,1 a +20,5); loss sui vincoli 1,218 → 1,092; nessuna dimenticanza in più | Set di prompt pre-registrato, poi vincoli sintetici |
+| prompt-set | 38 prompt e griglia pre-registrati (`eval/`), nessuna risposta generata | — | — | 0 (Mac) | ✅ salvato su Git prima dell'uso | Generare le risposte di tutti i modelli |
