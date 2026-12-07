@@ -388,6 +388,30 @@ Confronti pre-registrati (bootstrap appaiato sui 38 prompt, 10.000 campioni, see
 - **Ipotesi indebolita o rifiutata:** se al seed 1338 la differenza è ≤ 0, o se l'IC della media contiene lo zero, il risultato del terzo esperimento va riportato come "non replicato" o "incerto", non come effetto stabile.
 - **Costo stimato:** circa 3 ore di training più 1 ora di valutazione (circa 1,10 $).
 
+### Risultati della replica (07/12/2026)
+
+| IFEval prompt strict | seed 1337 | seed 1338 | media |
+|---|---:|---:|---:|
+| SFT-vincoli×4 (controllo) | 0,135 | 0,153 | 0,144 |
+| SFT-sintetici | 0,170 | 0,168 | 0,169 |
+| Differenza | +3,5 | +1,5 (IC da −1,5 a +4,4) | **+2,5 (IC da +0,4 a +4,6)** |
+
+- **Previsione 1, confermata.** La differenza media sui due seed è **+2,5 punti**, con IC 95% da +0,4 a +4,6, quindi sopra zero.
+- **Previsione 2, confermata nella direzione.** Al solo seed 1338 la differenza è positiva (+1,5), ma da sola non è significativa (IC da −1,5 a +4,4).
+- **Previsione 3, confermata.**
+  - Istruzioni *allenate*: media dei seed da 0,061 a **0,120**, cioè +5,9 punti, IC da +2,2 a +9,7. Al solo seed 1338: +5,2, IC da +0,9 a +10,0.
+  - Gruppo *di controllo*: −1,3 punti, IC da −4,1 a +1,7, quindi invariato.
+
+  Il meccanismo si ripete con un seed diverso.
+- **Previsione 4, confermata ma di poco.** Il rumore del training, cioè la stessa ricetta con un altro seed, vale +1,8 punti per SFT-vincoli×4 (0,135 → 0,153) e −0,2 per SFT-sintetici (0,170 → 0,168). L'effetto medio (+2,5) è più grande, ma dello stesso ordine.
+- **Lettura onesta:** il +3,5 del primo seed era in parte fortunato, perché il controllo del seed 1337 era il più basso dei due. La stima più affidabile dell'effetto dei dati sintetici è **+2,5 punti** su IFEval prompt strict, e **+5,9** sulle istruzioni che insegnano. SFT-sintetici è molto stabile tra i seed (0,170 e 0,168), mentre il controllo varia di quasi 2 punti.
+- **Altre misure, uguali tra i seed:**
+  - loss di test da 1,135 a 1,136;
+  - L2 da 3,328 a 3,330;
+  - benchmark entro circa 1 punto (SFT-sintetici seed 1338: ARC-Challenge 26,8, PIQA 65,5).
+- **Set pre-registrato (controlli automatici):** al seed 1338, SFT-sintetici strict 0,154 contro 0,038, con gruppo `treated` 2/12 contro 0/12: stesso schema del seed 1337.
+- **Limiti:** due seed sono il minimo per stimare il rumore; un terzo seed restringerebbe l'intervallo.
+
 ## Domande per il docente
 
 1. Quante ore GPU abbiamo e qual è la scadenza?
@@ -412,4 +436,4 @@ Confronti pre-registrati (bootstrap appaiato sui 38 prompt, 10.000 campioni, see
 | prompt-set | 38 prompt e griglia pre-registrati (`eval/`), nessuna risposta generata | — | — | 0 (Mac) | ✅ salvato su Git prima dell'uso | Generare le risposte di tutti i modelli |
 | SFT-sintetici | Vincoli×4 + 10.000 esempi sintetici verificati (visti 2 volte), stesso calcolo (5.589 aggiornamenti) | 1337 | 366M slot | circa 1,5 | ✅ IFEval 0,135 → 0,170 (IC da +0,6 a +6,5); allenati +6,5 punti (IC da +1,3 a +11,6), controllo invariato; L2 e benchmark invariati | Valutazione umana alla cieca; report |
 | valutazione-umana | 190 risposte alla cieca, 3 valutatori, T03–T08 votati due volte | — | — | 0 | ✅ SFT contro base +2,95/6; sintetici contro vincoli×4 −0,04 (nullo), istruzioni +0,24 | Report |
-| seed-1338 | Vincoli×4 e sintetici ripetuti con `--seed 1338`, tutto il resto identico | 1338 | 2 × 366M slot | circa 4 (stima) | pre-registrato | Confronto mediato sui due seed |
+| seed-1338 | Vincoli×4 e sintetici ripetuti con `--seed 1338`, tutto il resto identico | 1338 | 2 × 366M slot | circa 4 | ✅ Media dei seed: sintetici +2,5 punti (IC da +0,4 a +4,6), allenati +5,9 (IC da +2,2 a +9,7), controllo invariato; rumore tra seed 1,8 punti | Report |
