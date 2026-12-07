@@ -332,6 +332,62 @@ Dati effettivi: 10.000 conversazioni sintetiche, viste 19.869 volte nel training
   - i tipi allenati sono stati scelti guardando IFEval, quindi su IFEval il guadagno misura soprattutto la copertura dei dati;
   - i cicli restano il difetto principale: 174 risposte su 221 arrivate al limite di 512 token.
 
+## Risultati della valutazione umana alla cieca (07/12/2026)
+
+- **Come:** 190 risposte (38 prompt × 5 modelli), mescolate e anonime (`fixed_prompts.py sheet`, seed 0). La chiave è stata aperta solo a valutazione finita. Tre criteri da 0 a 2 (istruzioni, contenuto, forma), totale da 0 a 6.
+- **Valutatori:**
+  - Valutatore 1: F01–F05, K01–K05, M01;
+  - Valutatore 2: M02–T08;
+  - Valutatore 3: T03–T12.
+
+  T03–T08 (30 risposte) sono stati votati da due persone, e il voto finale è la media, come previsto da `eval/RUBRIC.md`. File: `runs/eval/grading_finale.xlsx`, `grading_finale.json`, `grading_results.json` e i file originali di ogni valutatore.
+- **Deviazione dalla griglia, corretta e dichiarata:** il Valutatore 3 ha dato "istruzioni = 2" anche quando il vincolo richiesto non era rispettato (32 casi su 44 con vincolo violato, contro 1/50 del Valutatore 2 e 6/50 del Valutatore 1). Dove il controllo automatico strict del prompt fallisce, quel voto è stato portato a 0 (36 voti), mentre contenuto e forma sono rimasti i suoi. Accordo sulle 30 risposte votate due volte: 61% di voti identici e 90% entro 1 punto, dopo la correzione (37% prima).
+- **Note mancanti:** 6 zeri senza commento hanno una nota automatica ("ciclo", "ricopia la domanda"), segnata come tale.
+
+| Modello | Totale (0–6) | Istruzioni | Contenuto | Forma | treated | control | trained | mixed | open |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Base 50B | 0,22 | 0,13 | 0,09 | 0,00 | 0,38 | 0,20 | 0,40 | 0,25 | 0,00 |
+| SFT-risposte | 3,09 | 0,61 | 1,26 | 1,22 | 2,88 | 3,20 | 4,20 | 1,50 | 3,33 |
+| SFT-tutto | 3,07 | 0,55 | 1,26 | 1,25 | 2,62 | 2,20 | 5,40 | 2,25 | 3,17 |
+| SFT-vincoli×4 | 3,21 | 0,58 | 1,29 | 1,34 | 2,92 | 2,60 | 3,80 | 2,50 | 3,75 |
+| SFT-sintetici | 3,17 | **0,82** | 1,18 | 1,17 | 2,54 | 2,00 | 4,60 | 3,00 | 3,75 |
+
+Confronti pre-registrati (bootstrap appaiato sui 38 prompt, 10.000 campioni, seed 0):
+- **(a) Miglior SFT contro base.** Come miglior SFT si usa SFT-sintetici, scelto per IFEval prima di vedere questi voti: **+2,95 punti su 6** (IC 95% da +2,39 a +3,50). La SFT trasforma il modello: il base ha forma 0 su tutte le 38 risposte (cicli o copia della domanda).
+- **(b) SFT-sintetici contro SFT-vincoli×4.**
+  - Punteggio umano totale: **−0,04** (IC da −0,51 a +0,45), nessuna differenza.
+  - Gruppo `treated` nei controlli automatici: 2/12 contro 0/12.
+  - Prompt aperti: **+0,00** (IC da −0,83 a +0,83). La previsione "non peggiora di più di 0,5" è rispettata in media, ma l'intervallo è troppo largo per escluderlo.
+- **Analisi esplorativa, non pre-registrata:**
+  - il criterio "istruzioni" migliora con i dati sintetici, **+0,24** (IC da +0,03 a +0,47), in linea con IFEval;
+  - contenuto (−0,11) e forma (−0,17) scendono leggermente. Sui prompt `treated` la forma scende di −0,38 (IC da −0,79 a +0,04): rispettare vincoli come "tutto minuscolo" o "niente virgole" sembra costare un po' di scorrevolezza.
+
+  Il totale resta quindi invariato: il modello segue meglio i vincoli, ma le risposte non sono giudicate migliori nel complesso.
+- **Esperimento 1, ancora pari:** SFT-risposte contro SFT-tutto **+0,03** (IC da −0,47 a +0,50).
+- **Limiti:**
+  - 38 prompt, quindi intervalli larghi;
+  - un solo valutatore per la maggior parte delle risposte;
+  - correzione dei voti di un valutatore;
+  - i valutatori sono membri del team. Erano ciechi rispetto al modello, ma conoscevano lo scopo degli esperimenti.
+
+## Replica con un secondo seed (pre-registrata il 07/12/2026, prima di eseguirla)
+
+- **Perché:** tutti i risultati vengono da un solo training per ricetta (seed 1337). Il bootstrap misura la variabilità dovuta alla scelta dei prompt, non quella del training. Ripetere il training con un altro seed dice quanto del +3,5 punti di SFT-sintetici su SFT-vincoli×4 può essere caso.
+- **Cosa cambia:** solo `--seed 1338` di `sft_train.py`, cioè l'ordine delle conversazioni e delle righe impacchettate.
+- **Cosa resta identico:**
+  - dati, split, dev e test, esempi sintetici (stesso `sft_synth.py` con seed 1337). Lo script lo verifica con i conteggi esatti di conversazioni e token: 423.699 / 339.188.628 e 433.699 / 342.255.088;
+  - iperparametri, 5.589 aggiornamenti e tutte le valutazioni;
+  - le valutazioni coinvolte: IFEval, test, L2, benchmark e controlli automatici dei 38 prompt. Niente nuova valutazione umana.
+- **Run:** `sft_constraints4_s1338` (controllo) e `sft_synth_s1338` (trattamento), con `run_seed.sh`.
+- **Confronto principale:** SFT-sintetici contro SFT-vincoli×4 su IFEval prompt strict, **mediando i due seed**: per ogni prompt la media dei due training, poi bootstrap appaiato sui prompt, 10.000 campioni, seed 0 (`ifeval_analysis.py --seeds`).
+- **Previsioni:**
+  1. differenza media sopra zero, con IC 95% che non contiene lo zero;
+  2. anche al solo seed 1338 la differenza è positiva;
+  3. gruppo *allenati* in aumento con IC sopra zero, gruppo *di controllo* invariato (IC con lo zero);
+  4. la differenza tra due seed della stessa ricetta (rumore del training) è minore dell'effetto dei sintetici.
+- **Ipotesi indebolita o rifiutata:** se al seed 1338 la differenza è ≤ 0, o se l'IC della media contiene lo zero, il risultato del terzo esperimento va riportato come "non replicato" o "incerto", non come effetto stabile.
+- **Costo stimato:** circa 3 ore di training più 1 ora di valutazione (circa 1,10 $).
+
 ## Domande per il docente
 
 1. Quante ore GPU abbiamo e qual è la scadenza?
@@ -355,3 +411,5 @@ Dati effettivi: 10.000 conversazioni sintetiche, viste 19.869 volte nel training
 | SFT-vincoli×4 | `smol-contraints` visto 4 volte, stesso calcolo del controllo (5.589 aggiornamenti) | 1337 | 366M slot | 1,52 | ✅ IFEval 0,135 contro 0,131 (IC da −2,4 a +3,3): nullo. Formato +12,7 punti (IC da +5,1 a +20,5); loss sui vincoli 1,218 → 1,092; nessuna dimenticanza in più | Set di prompt pre-registrato, poi vincoli sintetici |
 | prompt-set | 38 prompt e griglia pre-registrati (`eval/`), nessuna risposta generata | — | — | 0 (Mac) | ✅ salvato su Git prima dell'uso | Generare le risposte di tutti i modelli |
 | SFT-sintetici | Vincoli×4 + 10.000 esempi sintetici verificati (visti 2 volte), stesso calcolo (5.589 aggiornamenti) | 1337 | 366M slot | circa 1,5 | ✅ IFEval 0,135 → 0,170 (IC da +0,6 a +6,5); allenati +6,5 punti (IC da +1,3 a +11,6), controllo invariato; L2 e benchmark invariati | Valutazione umana alla cieca; report |
+| valutazione-umana | 190 risposte alla cieca, 3 valutatori, T03–T08 votati due volte | — | — | 0 | ✅ SFT contro base +2,95/6; sintetici contro vincoli×4 −0,04 (nullo), istruzioni +0,24 | Report |
+| seed-1338 | Vincoli×4 e sintetici ripetuti con `--seed 1338`, tutto il resto identico | 1338 | 2 × 366M slot | circa 4 (stima) | pre-registrato | Confronto mediato sui due seed |

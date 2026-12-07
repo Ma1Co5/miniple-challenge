@@ -6,6 +6,8 @@ hit the token limit are repetition loops.
 
   python ifeval_analysis.py runs/eval/base50b runs/eval/sft_assistant runs/eval/sft_all
   python ifeval_analysis.py --compare runs/eval/sft_constraints4 runs/eval/sft_assistant
+  python ifeval_analysis.py --seeds runs/eval/sft_synth,runs/eval/sft_synth_s1338 \\
+      runs/eval/sft_constraints4,runs/eval/sft_constraints4_s1338
 """
 import argparse
 import collections
@@ -109,15 +111,69 @@ def category_bootstrap(run_a, run_b, ids, samples=10000, seed=0):
     return result
 
 
+def seeds_bootstrap(runs_a, runs_b, ids, samples=10000, seed=0):
+    """Two recipes, several training seeds each: paired bootstrap over prompts of the seed-averaged scores.
+
+    For every prompt the score of a recipe is the mean over its seeds (prompt-level strict
+    accuracy), so each prompt is counted once; instruction groups are averaged the same way.
+    """
+    def load(run):
+        return {r["key"]: r for r in map(json.loads, open(Path(run) / "ifeval_responses.jsonl"))}
+    a, b = [load(r) for r in runs_a], [load(r) for r in runs_b]
+    keys = sorted(a[0])
+    if any(sorted(x) != keys for x in a + b):
+        raise ValueError("the runs answered different prompts")
+    groups = {"prompt_level_strict": None, "prereg_treated": PREREG_TREATED, "prereg_control": PREREG_CONTROL,
+              "all_instructions": "all"}
+    result = {"runs_a": [str(r) for r in runs_a], "runs_b": [str(r) for r in runs_b]}
+    for name, members in groups.items():
+        rows = []  # per prompt: (score A, score B, weight)
+        for k in keys:
+            if members is None:
+                sa = sum(x[k]["prompt_level_strict_acc"] for x in a) / len(a)
+                sb = sum(x[k]["prompt_level_strict_acc"] for x in b) / len(b)
+                rows.append((sa, sb, 1))
+                continue
+            sel = [j for j, iid in enumerate(ids[k]) if members == "all" or iid in members]
+            if sel:
+                sa = sum(x[k]["inst_level_strict_acc"][j] for x in a for j in sel) / len(a)
+                sb = sum(x[k]["inst_level_strict_acc"][j] for x in b for j in sel) / len(b)
+                rows.append((sa, sb, len(sel)))
+        rng = random.Random(seed)
+        diffs = []
+        for _ in range(samples):
+            draw = [rows[rng.randrange(len(rows))] for _ in rows]
+            diffs.append((sum(d[0] for d in draw) - sum(d[1] for d in draw)) / sum(d[2] for d in draw))
+        diffs.sort()
+        n = sum(d[2] for d in rows)
+        result[name] = {"units": n, "acc_a": sum(d[0] for d in rows) / n, "acc_b": sum(d[1] for d in rows) / n,
+                        "difference": (sum(d[0] for d in rows) - sum(d[1] for d in rows)) / n,
+                        "ci95": [diffs[int(0.025 * samples)], diffs[int(0.975 * samples)]]}
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("runs", nargs="*")
     parser.add_argument("--input-data", help="IFEval input_data.jsonl (default: google/IFEval from the Hub)")
     parser.add_argument("--out", default="runs/eval/ifeval_analysis.json")
+    parser.add_argument("--seeds", nargs=2, metavar=("RUNS_A", "RUNS_B"),
+                        help="comma-separated runs of two recipes (one per seed): seed-averaged paired bootstrap")
     parser.add_argument("--compare", nargs=2, metavar=("RUN_A", "RUN_B"),
                         help="only run a paired bootstrap of instruction-level strict accuracy per category")
     args = parser.parse_args()
     ids = instruction_ids(args.input_data)
+    if args.seeds:
+        runs_a, runs_b = [s.split(",") for s in args.seeds]
+        result = seeds_bootstrap(runs_a, runs_b, ids)
+        out = Path(args.out) if args.out != "runs/eval/ifeval_analysis.json" else Path(runs_a[0]).parent / "seeds_comparison.json"
+        out.write_text(json.dumps(result, indent=2) + "\n")
+        for name in ("prompt_level_strict", "prereg_treated", "prereg_control", "all_instructions"):
+            r = result[name]
+            print(f"{name:20s} B {r['acc_b']:.3f} -> A {r['acc_a']:.3f} | A-B {r['difference']:+.3f} "
+                  f"(95% CI {r['ci95'][0]:+.3f} .. {r['ci95'][1]:+.3f})")
+        print(f"saved {out}")
+        return
     if args.compare:
         result = category_bootstrap(*args.compare, ids)
         out = Path(args.compare[0]).parent / f"categories_{Path(args.compare[0]).name}_vs_{Path(args.compare[1]).name}.json"
