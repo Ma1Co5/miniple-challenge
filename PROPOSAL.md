@@ -412,6 +412,29 @@ Confronti pre-registrati (bootstrap appaiato sui 38 prompt, 10.000 campioni, see
 - **Set pre-registrato (controlli automatici):** al seed 1338, SFT-sintetici strict 0,154 contro 0,038, con gruppo `treated` 2/12 contro 0/12: stesso schema del seed 1337.
 - **Limiti:** due seed sono il minimo per stimare il rumore; un terzo seed restringerebbe l'intervallo.
 
+## Controllo dei quasi-duplicati tra train e test interno (08/12/2026)
+
+- **Perché:** `sft_data.py` toglie dal train solo i duplicati **esatti** di dev e test (dopo aver uniformato maiuscole e punteggiatura). La traccia E chiede di togliere anche i **quasi-duplicati**.
+- **Come** (`near_duplicates.py`, nessuna GPU):
+  - i dati sono stati ricreati sul Mac con la stessa revisione e le stesse esclusioni: 423.699 conversazioni e 339.188.628 token, identici al training;
+  - per ogni conversazione si usano la prima domanda e la prima risposta, divise in sequenze di 13 parole (dopo la normalizzazione). Il train viene decodificato dai token con il tokenizer congelato.
+- **Misura semplice, poco informativa:** il 60,6% delle 11.492 conversazioni di test condivide almeno una sequenza di 13 parole con il train. Quasi sempre si tratta di **cornici ripetute**, non di copie:
+  - l'istruzione fissa di `smol-summarize` ("Provide a concise, objective summary of the input text...", 100% della fonte);
+  - i messaggi di sistema di `openhermes` ("You are an AI assistant...");
+  - le formule dei vincoli di `smol-constraints`;
+  - pezzi di codice comuni.
+- **Misura principale:**
+  - si ignorano le 7.913 sequenze che compaiono in almeno 20 conversazioni di train (le cornici);
+  - poi, per ogni conversazione di test, si calcola la quota delle sue sequenze rimanenti contenuta in **una stessa** conversazione di train;
+  - copertura ≥ 20%: 230 conversazioni (2,0%); ≥ 50%: **44 (0,38%)**; ≥ 80%: 11 (0,10%).
+- **Esempi trovati** (coperture da 0,57 a 1,0): lo stesso testo di comprensione con una domanda diversa (soprattutto `openhermes-50k`, 28 casi), lo stesso problema di matematica riformulato, la stessa domanda con vincoli diversi (`smol-constraints`, 11 casi).
+- **Conclusione:** i quasi-duplicati veri sono lo **0,38% del test**, troppo pochi per cambiare la loss di test in modo apprezzabile. Inoltre tutti i modelli sono valutati sullo stesso test, quindi i **confronti** tra ricette non sono influenzati. L'elenco delle 11.448 conversazioni pulite è salvato in `data/sft_smoltalk/test_clean_indices.json`, se si volesse ricalcolare la loss su di esse.
+- **Gli altri test sono protetti da controlli separati:**
+  - IFEval: esclusione delle conversazioni di train con 13 parole consecutive in comune;
+  - i 38 prompt: nessuna sequenza di 6 parole in comune con i dati sintetici o con IFEval;
+  - L2 e benchmark: dati del corso, non usati nel training.
+- **Limite:** si guardano solo il primo turno dell'utente e la prima risposta, e la soglia del 50% è una scelta nostra. Le coperture del 20% e dell'80% sono riportate per mostrare la sensibilità a questa scelta.
+
 ## Domande per il docente
 
 1. Quante ore GPU abbiamo e qual è la scadenza?
@@ -436,4 +459,5 @@ Confronti pre-registrati (bootstrap appaiato sui 38 prompt, 10.000 campioni, see
 | prompt-set | 38 prompt e griglia pre-registrati (`eval/`), nessuna risposta generata | — | — | 0 (Mac) | ✅ salvato su Git prima dell'uso | Generare le risposte di tutti i modelli |
 | SFT-sintetici | Vincoli×4 + 10.000 esempi sintetici verificati (visti 2 volte), stesso calcolo (5.589 aggiornamenti) | 1337 | 366M slot | circa 1,5 | ✅ IFEval 0,135 → 0,170 (IC da +0,6 a +6,5); allenati +6,5 punti (IC da +1,3 a +11,6), controllo invariato; L2 e benchmark invariati | Valutazione umana alla cieca; report |
 | valutazione-umana | 190 risposte alla cieca, 3 valutatori, T03–T08 votati due volte | — | — | 0 | ✅ SFT contro base +2,95/6; sintetici contro vincoli×4 −0,04 (nullo), istruzioni +0,24 | Report |
+| quasi-duplicati | Copertura con sequenze di 13 parole tra test e train, cornici escluse | — | — | 0 (Mac) | ✅ 44 conversazioni su 11.492 (0,38%) coperte al 50% o più | Report |
 | seed-1338 | Vincoli×4 e sintetici ripetuti con `--seed 1338`, tutto il resto identico | 1338 | 2 × 366M slot | circa 4 | ✅ Media dei seed: sintetici +2,5 punti (IC da +0,4 a +4,6), allenati +5,9 (IC da +2,2 a +9,7), controllo invariato; rumore tra seed 1,8 punti | Report |
