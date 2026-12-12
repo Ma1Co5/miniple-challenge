@@ -1,4 +1,4 @@
-"""Figures for the track-E report: training curves, IFEval per model, paired differences.
+"""Figures for the track-E report: dev/L2 curves, IFEval per model, paired differences, training loss.
 
     python make_figures.py                 # reads runs/, writes figures/*.png
     python make_figures.py --runs-dir runs --out-dir figures
@@ -47,6 +47,10 @@ IFEVAL_MODELS = [
 LANG = "en"
 DEC, THOUSANDS = ".", ","
 EN = {
+ "loss sulle risposte del dev": "dev answer loss",
+ "Obiettivo: loss sulle sole risposte (5 modelli)": "Objective: loss on answer tokens only (5 models)",
+ "SFT-tutto: obiettivo diverso, loss su tutti i token": "SFT-all-tokens: different objective, loss on every token",
+ "Loss di training per aggiornamento (linea piena: media mobile su 100 aggiornamenti; chiara: valori registrati ogni 10)": "Training loss per update (solid: moving average over 100 updates; light: values logged every 10)",
  "SFT-vincoli×4 (seed 1337)": "SFT-constraints×4 (seed 1337)",
  "SFT-vincoli×4 (seed 1338)": "SFT-constraints×4 (seed 1338)",
  "SFT-sintetici (seed 1337)": "SFT-synthetic (seed 1337)",
@@ -225,6 +229,54 @@ def fig_differences(runs: Path, out: Path):
     plt.close(fig)
 
 
+def training_losses(path: Path):
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    tr = [r for r in rows if r.get("event") == "train"]
+    return [r["step"] for r in tr], [r["loss"] for r in tr]
+
+
+def moving_average(values, window: int):
+    out, total = [], 0.0
+    for i, v in enumerate(values):
+        total += v
+        if i >= window:
+            total -= values[i - window]
+        out.append(total / min(i + 1, window))
+    return out
+
+
+def fig_train(runs: Path, out: Path, window: int = 10):
+    """Training objective per update (logged every 10 updates) next to the dev answer loss.
+
+    The all-token run optimises a different objective (loss on every token), so it gets its own panel.
+    """
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), constrained_layout=True, sharey=True)
+    for run, label, slot, dashed in RECIPES:
+        ax = axes[1] if run == "sft_all" else axes[0]
+        steps, loss = training_losses(runs / run / "metrics.jsonl")
+        ls = (0, (4, 2)) if dashed else "-"
+        ax.plot(steps, loss, color=SERIES[slot], lw=0.6, alpha=0.25)
+        ax.plot(steps, moving_average(loss, window), color=SERIES[slot], lw=2, ls=ls, label=T(label))
+    for ax, run, name in ((axes[0], "sft_assistant", "SFT-risposte"), (axes[1], "sft_all", "SFT-tutto")):
+        ev_steps, dev, _ = evaluations(runs / run / "metrics.jsonl")
+        ax.plot(ev_steps, dev, ls="none", marker="o", ms=5, mfc="white", mec=TEXT, mew=1.3,
+                label=T("loss sulle risposte del dev") + f" ({T(name)})")
+    titles = [T("Obiettivo: loss sulle sole risposte (5 modelli)"),
+              T("SFT-tutto: obiettivo diverso, loss su tutti i token")]
+    for ax, title in zip(axes, titles):
+        style(ax)
+        ax.set_title(title, color=TEXT, fontsize=11, loc="left")
+        ax.set_xlabel(T("aggiornamenti (5.589 = 1 epoca, 366M posizioni di token)"), color=TEXT2, fontsize=9)
+        ax.yaxis.set_major_formatter(comma)
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{int(v):,}".replace(",", THOUSANDS)))
+        ax.legend(frameon=False, fontsize=8.5, labelcolor=TEXT, loc="upper right")
+    axes[0].set_ylabel("loss", color=TEXT2, fontsize=9)
+    fig.suptitle(T("Loss di training per aggiornamento (linea piena: media mobile su 100 aggiornamenti; "
+                   "chiara: valori registrati ogni 10)"), color=TEXT, fontsize=12, x=0.01, ha="left")
+    fig.savefig(out / "fig4_loss_training.png", dpi=200, facecolor="white")
+    plt.close(fig)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--runs-dir", type=Path, default=Path("runs"))
@@ -238,7 +290,8 @@ def main():
     fig_curves(args.runs_dir, args.out_dir)
     fig_ifeval(args.runs_dir, args.out_dir)
     fig_differences(args.runs_dir, args.out_dir)
-    print(f"saved 3 figures in {args.out_dir}")
+    fig_train(args.runs_dir, args.out_dir)
+    print(f"saved 4 figures in {args.out_dir}")
 
 
 if __name__ == "__main__":

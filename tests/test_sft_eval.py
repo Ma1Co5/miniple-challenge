@@ -15,7 +15,10 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
+import torch
+
 import sft_eval
+from model import MiniPLE
 from test_sft_train import CHAT, tiny_config, write_base, write_dataset
 
 HAS_TOKENIZERS = importlib.util.find_spec("tokenizers") is not None
@@ -75,6 +78,61 @@ class PureFunctionTests(unittest.TestCase):
                 sft_eval.compare_runs(root / "a", root / "c")
 
 
+class NoRepeatTests(unittest.TestCase):
+    """The optional no-repeat n-gram decoding rule (--no-repeat-ngram)."""
+
+    def test_blocker_bans_only_the_token_that_completes_a_seen_ngram(self):
+        blocker = sft_eval.NGramBlocker(3, never_ban=[99])
+        for token in [1, 2, 3, 4, 1, 2]:
+            blocker.add(token)
+        self.assertEqual(blocker.banned(), [3])  # "1 2 3" already written
+        stop = sft_eval.NGramBlocker(3, never_ban=[99])
+        for token in [1, 2, 99, 1, 2]:
+            stop.add(token)
+        self.assertEqual(stop.banned(), [])  # a stop token is never forbidden
+        self.assertEqual(sft_eval.NGramBlocker(4).banned(), [])  # nothing written yet
+        with self.assertRaises(ValueError):
+            sft_eval.NGramBlocker(1)
+
+    def test_pick_takes_the_best_allowed_token_and_leaves_the_logits_unchanged(self):
+        blocker = sft_eval.NGramBlocker(2)
+        for token in [5, 7, 5]:  # "5 7" written, the reply now ends with 5
+            blocker.add(token)
+        logits = torch.zeros(10)
+        logits[7], logits[2] = 3.0, 2.0
+        self.assertEqual(blocker.pick(logits), 2)
+        self.assertEqual(float(logits[7]), 3.0)
+
+    def test_generated_reply_never_repeats_an_ngram_and_off_means_plain_greedy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model = write_base(Path(directory) / "base.pt", tiny_config()).eval()
+        prompt = sft_eval.chat_prompt_ids([101, 102, 103], CHAT)
+
+        def reply(n):
+            generator = sft_eval.ChatGenerator(model, CHAT, backend="simple", device=torch.device("cpu"),
+                                               dtype=torch.float32, max_new_tokens=60, no_repeat_ngram=n)
+            return generator(prompt)[0]
+
+        blocked = reply(3)
+        trigrams = [tuple(blocked[i:i + 3]) for i in range(len(blocked) - 2)]
+        self.assertEqual(len(trigrams), len(set(trigrams)))
+        plain = reply(0)
+        with torch.inference_mode():  # off = the original argmax loop
+            ids, manual = list(prompt), []
+            for _ in range(60):
+                logits = torch.nn.functional.linear(model._decoder(torch.tensor([ids]))[:, -1],
+                                                    model.token_embedding.weight)
+                token = int(logits.argmax(-1))
+                manual.append(token)
+                ids.append(token)
+                if token in {CHAT[name] for name in sft_eval.STOP_NAMES}:
+                    break
+        self.assertEqual(plain, sft_eval.split_reply(manual, {n: CHAT[n] for n in sft_eval.STOP_NAMES})[0])
+        with self.assertRaises(ValueError):
+            sft_eval.ChatGenerator(model, CHAT, backend="simple", device=torch.device("cpu"),
+                                   dtype=torch.float32, max_new_tokens=5, no_repeat_ngram=1)
+
+
 @unittest.skipUnless(HAS_TOKENIZERS, "needs the tokenizers package")
 class EndToEndTests(unittest.TestCase):
     def test_full_evaluation_on_a_tiny_model(self):
@@ -104,6 +162,7 @@ class EndToEndTests(unittest.TestCase):
                                         "--ifeval-file", str(ifeval), "--test-generations", "2",
                                         "--prompts-file", str(prompts)])
             self.assertEqual(report["decoding"]["backend"], "simple")
+            self.assertEqual(report["decoding"]["no_repeat_ngram"], 0)
             self.assertEqual(report["ifeval"]["prompts"], 2)
             self.assertEqual(report["ifeval"]["prompt_level_strict_acc"], 1.0)
             self.assertEqual(report["test_loss"]["conversations"], 6)

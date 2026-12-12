@@ -13,6 +13,11 @@ so the base model and every SFT model are measured the same way:
      and how long answers are (IFEval and a sample of test prompts);
   4. optional fixed prompts (--prompts-file) saved for qualitative grading.
 
+Separate decoding analysis (never the main result): --no-repeat-ngram N keeps greedy
+decoding but forbids any N-gram already written in the same reply (stop tokens are
+always allowed). Its outputs go to their own folders and are compared with the
+plain greedy run of the same checkpoint.
+
 Outputs in --out-dir: report.json, ifeval_responses.jsonl,
 test_generations.jsonl and fixed_prompts.jsonl (when used).
 
@@ -68,41 +73,118 @@ def split_reply(tokens: Sequence[int], stop_ids: dict) -> tuple[list[int], str]:
     return list(tokens), "max_tokens"
 
 
+class NGramBlocker:
+    """No-repeat n-gram rule for greedy decoding (optional analysis, off by default).
+
+    It forbids the token that would complete an n-gram already written earlier in the
+    same reply. Only the reply is looked at, never the prompt, so copying the request
+    stays possible; stop tokens are never forbidden, so the model can always end.
+    """
+
+    def __init__(self, n: int, never_ban: Sequence[int] = ()):
+        if n < 2:
+            raise ValueError("no-repeat n-gram size must be at least 2")
+        self.n, self.never_ban = n, set(never_ban)
+        self.history: list[int] = []
+        self.next_after: dict[tuple, set] = {}
+
+    def add(self, token: int) -> None:
+        self.history.append(int(token))
+        if len(self.history) >= self.n:
+            prefix = tuple(self.history[-self.n:-1])
+            self.next_after.setdefault(prefix, set()).add(self.history[-1])
+
+    def banned(self) -> list[int]:
+        if len(self.history) < self.n - 1:
+            return []
+        prefix = tuple(self.history[len(self.history) - self.n + 1:])
+        return sorted(self.next_after.get(prefix, set()) - self.never_ban)
+
+    def pick(self, logits: torch.Tensor) -> int:
+        """Greedy choice over a 1-D logits vector after removing the banned tokens."""
+        banned = self.banned()
+        if banned:
+            logits = logits.clone()
+            logits[banned] = float("-inf")
+        return int(logits.float().argmax())
+
+
 class ChatGenerator:
-    """Greedy chat replies. backend 'kv': CUDA KV cache (fast); 'simple': no cache (any device)."""
+    """Greedy chat replies. backend 'kv': CUDA KV cache (fast); 'simple': no cache (any device).
+
+    no_repeat_ngram > 0 applies NGramBlocker at every step (default 0: plain greedy).
+    """
 
     def __init__(self, model: MiniPLE, chat: dict, *, backend: str, device: torch.device,
-                 dtype: torch.dtype, max_new_tokens: int, compile_decode: bool = True):
+                 dtype: torch.dtype, max_new_tokens: int, compile_decode: bool = True,
+                 no_repeat_ngram: int = 0):
+        if no_repeat_ngram < 0 or no_repeat_ngram == 1:
+            raise ValueError("no_repeat_ngram must be 0 (off) or at least 2")
         self.model, self.device, self.dtype = model, device, dtype
         self.max_new_tokens = max_new_tokens
         self.stop_ids = {name: chat[name] for name in STOP_NAMES}
         self.backend = backend
+        self.no_repeat_ngram = no_repeat_ngram
         if backend == "kv":
             from inference import KVGenerator
+            # The blocked path chooses each token on the host, so it cannot replay a CUDA graph.
             self.kv = KVGenerator(model, 1, temperature=0.0, compile_decode=compile_decode,
-                                  cuda_graph=compile_decode)
+                                  cuda_graph=compile_decode and not no_repeat_ngram)
+
+    def _blocker(self) -> Optional[NGramBlocker]:
+        return NGramBlocker(self.no_repeat_ngram, self.stop_ids.values()) if self.no_repeat_ngram else None
 
     @torch.inference_mode()
     def _simple(self, prompt: list[int], budget: int) -> list[int]:
         ids, out = list(prompt), []
         stops = set(self.stop_ids.values())
+        blocker = self._blocker()
         for _ in range(budget):
             x = torch.tensor([ids[-self.model.cfg.max_seq_len:]], device=self.device)
             with autocast_context(self.device, self.dtype):
                 hidden = self.model._decoder(x)
                 logits = F.linear(hidden[:, -1], self.model.token_embedding.weight)
-            token = int(logits.float().argmax(-1))
+            if blocker is None:
+                token = int(logits.float().argmax(-1))
+            else:
+                token = blocker.pick(logits[0])
+                blocker.add(token)
             out.append(token)
             ids.append(token)
             if token in stops:
                 break
         return out
 
+    @torch.inference_mode()
+    def _kv_blocked(self, prompt: list[int], budget: int) -> list[int]:
+        """KV-cache decoding one token at a time, with the no-repeat rule applied on the host."""
+        kv, blocker = self.kv, self._blocker()
+        stops = set(self.stop_ids.values())
+        kv.prepare()
+        kv.lengths.zero_()
+        x = torch.tensor([prompt], device=self.device, dtype=torch.long)
+        for offset in range(0, x.shape[1], kv.prefill_chunk_size):  # same prefill as KVGenerator.generate
+            chunk = x[:, offset:offset + kv.prefill_chunk_size].contiguous()
+            forward = kv.decode if chunk.shape[1] == kv.prefill_chunk_size else self.model.forward_cached
+            logits = forward(chunk, kv.cache, kv.lengths)
+        out = []
+        for step in range(budget):
+            token = blocker.pick(logits[0])
+            blocker.add(token)
+            out.append(token)
+            if token in stops or step == budget - 1:
+                break
+            kv.token.fill_(token)
+            logits = kv.decode(kv.token, kv.cache, kv.lengths)
+        return out
+
     def __call__(self, prompt: list[int]) -> tuple[list[int], str]:
         budget = min(self.max_new_tokens, self.model.cfg.max_seq_len - len(prompt))
         if budget < 1:
             return [], "prompt_too_long"
-        if self.backend == "kv":
+        if self.backend == "kv" and self.no_repeat_ngram:
+            tokens = self._kv_blocked(prompt, budget)
+        elif self.backend == "kv":
             x = torch.tensor([prompt], device=self.device, dtype=torch.long)
             tokens = self.kv.generate(x, budget)[0].tolist()
         else:
@@ -249,12 +331,17 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--prompts-file", type=Path, default=None,
                    help="Fixed qualitative prompts: JSONL with a 'prompt' field (and optional 'id')")
     p.add_argument("--backend", choices=("auto", "kv", "simple"), default="auto")
+    p.add_argument("--no-repeat-ngram", type=int, default=0,
+                   help="Optional decoding analysis: forbid repeating any N-gram already in the reply "
+                        "(0 = off, plain greedy; stop tokens are never forbidden)")
     p.add_argument("--no-compile", action="store_true")
     p.add_argument("--device", default="auto", help="auto = cuda if available, else cpu")
     p.add_argument("--batch-rows", type=int, default=8, help="Packed rows per test-loss batch")
     args = p.parse_args(argv)
     if args.compare is None and (args.checkpoint is None or args.out_dir is None):
         p.error("--checkpoint and --out-dir are required (or use --compare)")
+    if args.no_repeat_ngram < 0 or args.no_repeat_ngram == 1:
+        p.error("--no-repeat-ngram must be 0 (off) or at least 2")
     for name in ("max_new_tokens", "test_generations", "batch_rows"):
         if getattr(args, name) < 0 or (name != "test_generations" and getattr(args, name) == 0):
             p.error(f"--{name.replace('_', '-')} must be positive")
@@ -296,7 +383,7 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
               "model": model_info, "device": str(device), "dtype": str(dtype),
               "decoding": {"method": "greedy", "max_new_tokens": args.max_new_tokens,
                            "template": "<|bos|><|user_start|>{prompt}<|user_end|><|assistant_start|>",
-                           "stops": list(STOP_NAMES)},
+                           "stops": list(STOP_NAMES), "no_repeat_ngram": args.no_repeat_ngram},
               "data": {"dir": str(args.data_dir), "dataset": data_meta.get("dataset")},
               "torch_version": torch.__version__}
 
@@ -322,7 +409,8 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
     if backend == "kv":
         model.to(dtype=torch.bfloat16)
     generator = ChatGenerator(model, chat, backend=backend, device=device, dtype=dtype,
-                              max_new_tokens=args.max_new_tokens, compile_decode=not args.no_compile)
+                              max_new_tokens=args.max_new_tokens, compile_decode=not args.no_compile,
+                              no_repeat_ngram=args.no_repeat_ngram)
     report["decoding"]["backend"] = backend
 
     if not args.no_ifeval:

@@ -97,6 +97,7 @@
     Misure reali: preparazione dati 6 minuti; prova tecnica 2,3 minuti; ogni run del pilota circa 6,8 minuti; run completo stimato circa 1,5 ore.
 
   - Budget assegnato dal docente: [DA COMPLETARE].
+  - Spesa reale su Vast.ai: **8,50 $ in totale** (vedi "Costo totale" sotto il registro).
 
 - **Pilota, controllo di correttezza, ablation:**
   - **Correttezza:**
@@ -435,6 +436,39 @@ Confronti pre-registrati (bootstrap appaiato sui 38 prompt, 10.000 campioni, see
   - L2 e benchmark: dati del corso, non usati nel training.
 - **Limite:** si guardano solo il primo turno dell'utente e la prima risposta, e la soglia del 50% è una scelta nostra. Le coperture del 20% e dell'80% sono riportate per mostrare la sensibilità a questa scelta.
 
+## Studi finali (pre-registrati il 12/12/2026, prima di eseguirli)
+
+Tre studi da eseguire nella stessa sessione con `run_final.sh`. Tutto quello che segue è scritto **prima** di vedere qualsiasi risultato. Le valutazioni greedy restano i risultati principali; nessuna nuova valutazione umana.
+
+### A. Terzo seed (1339) per il terzo esperimento
+
+- **Perché:** la media dei due seed dà +2,5 punti (IC 95% da +0,4 a +4,6), con il limite inferiore vicino allo zero; il seed 1338 da solo non era significativo. `docs/PROTOCOL.md` suggerisce di ripetere il confronto finale con due seed in più (1338 e 1339).
+- **Cosa cambia:** solo `--seed 1339`. Dati, esempi sintetici, 5.589 aggiornamenti, lr-scale 0,3 e valutazioni identici ai seed 1337 e 1338 (lo script verifica i conteggi esatti dei dati).
+- **Run:** `sft_constraints4_s1339` (controllo) e `sft_synth_s1339` (trattamento).
+- **Confronto principale:** SFT-sintetici contro SFT-vincoli×4, IFEval prompt-level strict, **media dei tre seed** per ogni prompt, poi bootstrap appaiato sui prompt (10.000 campioni, seed 0; `ifeval_analysis.py --seeds`). Secondari: gruppi *allenati* e *di controllo* (stessi della pre-registrazione del 04/12), confronto al solo seed 1339, rumore tra seed della stessa ricetta.
+- **Previsioni:** differenza media sopra zero con IC che non contiene lo zero; gruppo *allenati* sopra zero; gruppo *di controllo* invariato.
+- **Regola di decisione:** la media dei tre seed diventa il risultato principale del terzo esperimento, qualunque sia; nessun seed viene escluso. Se l'IC contiene lo zero, la conclusione diventa "effetto mirato sulle istruzioni allenate, ma piccolo e non robusto sul punteggio totale".
+
+### B. Curva della quantità di dati
+
+- **Domanda:** quanto dipendono loss e instruction following dalla quantità di conversazioni SFT? (`docs/TRACKS.md`: *data quality versus quantity*.)
+- **Bracci:** 25% del train (105.925 conversazioni), 50% (211.850) e 100% (SFT-risposte, già allenato e valutato). Ricetta di SFT-risposte: loss solo sulle risposte, lr-scale 0,3, seed 1337, **una epoca del sottoinsieme**, warmup 3% e decadimento lineare sugli aggiornamenti del sottoinsieme.
+- **Sottoinsiemi:** le prime N conversazioni del train, che `sft_data.py` ha salvato in ordine casuale con seed 1337 (`--max-train-conversations`). Quindi sono casuali e annidati: 25% ⊂ 50% ⊂ 100%. Dev, test e valutazioni identici.
+- **Confondente dichiarato:** a una epoca, meno dati vuol dire anche meno aggiornamenti e meno calcolo (circa 1/4 e 1/2). Lo studio misura "dati e calcolo insieme", non i dati a calcolo fisso. Il learning rate non viene ritarato per i sottoinsiemi.
+- **Metriche:** loss di test e di dev, IFEval prompt strict (bootstrap appaiato 25% e 50% contro 100%), risposte che si fermano, L2, i quattro benchmark, controlli automatici dei 38 prompt.
+- **Previsioni:** la loss scende con la quantità (25% > 50% > 100%); IFEval cambia poco (differenze entro circa 2 punti, IC con lo zero); L2 sale meno con meno dati (meno dimenticanza).
+
+### C. Regola anti-ripetizione in decodifica (analisi separata)
+
+- **Perché:** circa il 40% delle risposte IFEval dei modelli SFT non si ferma entro 512 token, quasi sempre per un ciclo. Il controllo dei dati del 12/12 (`sft_data_check.py`) mostra che le risposte di training sono corte (mediana 239 token, 2,4% oltre 512) e quasi mai ripetitive (5,2% con più del 10% di sequenze ripetute): i cicli non vengono dai dati, ma dalla generazione.
+- **Regola:** decodifica greedy in cui è vietato il token che completerebbe una sequenza di **6 token** già scritta nella stessa risposta (`sft_eval.py --no-repeat-ngram 6`). Si guarda solo la risposta, non il prompt; i token di stop non sono mai vietati. Il valore 6 è fissato ora e non viene tarato su IFEval.
+- **Modelli:** stessa regola per tutti i checkpoint presenti sulla macchina: base 50B, vincoli×4 e sintetici seed 1339, 25% e 50%, più gli altri checkpoint SFT se caricati dal Mac.
+- **Metriche:** quota di risposte che si fermano da sole; risposte che arrivano a 512 token e quante di queste sono cicli (`ifeval_analysis.py`); IFEval strict con bootstrap appaiato contro la decodifica greedy **dello stesso modello**; controlli automatici dei 38 prompt.
+- **Previsioni:** i cicli calano molto e più risposte si fermano da sole; IFEval cambia poco; possibili cali dove la risposta deve ripetere testo (per esempio ricopiare la domanda e poi riusarne le parole); la classifica tra modelli resta la stessa.
+- **Uso dei risultati:** solo come analisi dei fallimenti. I risultati principali restano quelli in greedy.
+
+- **Costo stimato complessivo:** circa 4,5 ore di training, 3 ore di valutazione e 1 ora di decodifica anti-ripetizione (circa 2–2,5 $ alle tariffe pagate finora).
+
 ## Domande per il docente
 
 1. Quante ore GPU abbiamo e qual è la scadenza?
@@ -461,3 +495,25 @@ Confronti pre-registrati (bootstrap appaiato sui 38 prompt, 10.000 campioni, see
 | valutazione-umana | 190 risposte alla cieca, 3 valutatori, T03–T08 votati due volte | — | — | 0 | ✅ SFT contro base +2,95/6; sintetici contro vincoli×4 −0,04 (nullo), istruzioni +0,24 | Report |
 | quasi-duplicati | Copertura con sequenze di 13 parole tra test e train, cornici escluse | — | — | 0 (Mac) | ✅ 44 conversazioni su 11.492 (0,38%) coperte al 50% o più | Report |
 | seed-1338 | Vincoli×4 e sintetici ripetuti con `--seed 1338`, tutto il resto identico | 1338 | 2 × 366M slot | circa 4 | ✅ Media dei seed: sintetici +2,5 punti (IC da +0,4 a +4,6), allenati +5,9 (IC da +2,2 a +9,7), controllo invariato; rumore tra seed 1,8 punti | Report |
+| seed-1339 | Vincoli×4 e sintetici con `--seed 1339`, tutto il resto identico | 1339 | 2 × 366M slot | — | ⏳ pre-registrato il 12/12 | Media dei tre seed |
+| quantità-25/50 | SFT-risposte su 25% e 50% del train (sottoinsiemi casuali annidati), una epoca ciascuno | 1337 | circa 92M e 183M slot | — | ⏳ pre-registrato il 12/12 | Curva della quantità |
+| anti-ripetizione | Greedy con divieto di ripetere 6-grammi nella risposta (`--no-repeat-ngram 6`), analisi separata | — | — | — | ⏳ pre-registrato il 12/12 | Analisi dei cicli |
+
+### Costo totale (dalla pagina Billing di Vast.ai, letta il 12/12/2026)
+
+- **Spesa totale: 8,50 $**, tutta per istanze GPU (RTX 3090, una alla volta). Serverless e volumi: 0,00 $. Il totale comprende anche le macchine perse o distrutte (la prima macchina in Taiwan con la rete non funzionante, le sessioni interrotte) e tutti i piloti.
+- Spesa per giorno, letta dal grafico (valori approssimati al decimo di dollaro):
+
+  | Giorno | Spesa | Attività principale |
+  |---|---:|---|
+  | 29/11 | circa 1,1 $ | preparazione: dati, base, prove tecniche |
+  | 30/11 | circa 0,4 $ | preparazione e prove |
+  | 02/12 | circa 2,7 $ | pilota del LR, SFT-risposte, SFT-tutto, valutazioni (`run_all.sh`, `run_eval.sh`) |
+  | 03/12 | circa 2,4 $ | SFT-vincoli×4 e valutazione (`run_improve.sh`) |
+  | 04/12 | circa 0,8 $ | SFT-sintetici e risposte ai 38 prompt (`run_synth.sh`) |
+  | 07/12 | circa 1,2 $ | replica con il seed 1338 (`run_seed.sh`) |
+
+- Ore di training misurate dai log (`metrics.jsonl`, evento `complete`): 1,30 + 1,31 + 1,52 + 1,47 + 1,80 + 1,78 = **circa 9,2 ore** per i 6 run completi. Piloti, valutazioni, preparazione dei dati e tempi morti sono in più e sono compresi nella spesa.
+- Il pretraining ereditato (50B token) è un budget separato del docente e non è incluso.
+- Lavoro su CPU senza costo (Mac): analisi degli errori, set di prompt, valutazione umana, quasi-duplicati, controllo dei dati, figure.
+
