@@ -262,7 +262,9 @@ def paired_bootstrap(a: Sequence[float], b: Sequence[float], *, samples: int = 1
 
 def compare_runs(dir_a: Path, dir_b: Path) -> dict:
     def load(directory: Path) -> dict:
-        rows = [json.loads(l) for l in (directory / "ifeval_responses.jsonl").read_text().splitlines()]
+        # split on "\n" only: splitlines() would also break on U+2028/U+0085 inside answers
+        rows = [json.loads(l) for l in (directory / "ifeval_responses.jsonl").read_text(encoding="utf-8").split("\n")
+                if l.strip()]
         return {row["key"]: row for row in rows}
     a, b = load(dir_a), load(dir_b)
     keys = sorted(set(a) & set(b))
