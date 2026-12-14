@@ -57,6 +57,16 @@ class CheckTests(unittest.TestCase):
         self.assertEqual({i["group"] for i in items}, set(fp.GROUPS))
 
 
+class JsonlTests(unittest.TestCase):
+    def test_answers_with_unicode_line_separators_are_read_whole(self):
+        with tempfile.TemporaryDirectory() as directory:
+            row = {"id": "p1", "group": "open", "type": "open", "checks": [],
+                   "response": "first\u2028second\x85third", "stop_reason": "assistant_end"}
+            path = Path(directory) / "fixed_prompts.jsonl"
+            path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+            self.assertEqual(fp.load_answers(Path(directory))["p1"]["response"], row["response"])
+
+
 class GradingTests(unittest.TestCase):
     def make_run(self, root: Path, name: str, answers: dict) -> Path:
         run = root / name

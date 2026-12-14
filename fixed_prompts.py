@@ -104,7 +104,7 @@ def run_check(check: dict, response: str) -> Optional[bool]:
 
 
 def load_prompts(path: Path) -> list[dict]:
-    items = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    items = [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
     ids = [item["id"] for item in items]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate prompt ids")
@@ -117,7 +117,8 @@ def load_prompts(path: Path) -> list[dict]:
 
 
 def load_answers(run_dir: Path) -> dict[str, dict]:
-    rows = [json.loads(line) for line in (Path(run_dir) / "fixed_prompts.jsonl").read_text(encoding="utf-8").splitlines()
+    # split on "\n" only: splitlines() would also break on U+2028/U+0085 inside answers
+    rows = [json.loads(line) for line in (Path(run_dir) / "fixed_prompts.jsonl").read_text(encoding="utf-8").split("\n")
             if line.strip()]
     return {row["id"]: row for row in rows}
 
