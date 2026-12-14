@@ -2,7 +2,7 @@
   "schema_version": 1,
   "status": "final_results_team_names_pending",
   "track": "E",
-  "run_name": "sft_synth (seeds 1337, 1338, 1339) vs sft_constraints4 (same seeds); control sft_assistant, ablation sft_all",
+  "run_name": "sft_synth (seeds 1337, 1338, 1339) vs sft_constraints4 (same seeds); control sft_assistant and ablation sft_all (seeds 1337, 1338)",
   "hypothesis": "SFT with rule-built, program-verified synthetic examples of instruction types absent from Smol-SmolTalk improves IFEval prompt-level strict accuracy at equal compute, specifically on those instruction types (preregistered 04/12/2026; three-seed replication preregistered 07/12 and 12/12/2026).",
   "code_revision_or_patch": "branch mio-esperimento of Ma1Co5/miniple-challenge (based on spindro/miniple-challenge v1.1.0, commit 9d61d15); results produced up to commit 1a23276",
   "command": "python sft_train.py --data-dir data/sft_synth --out-dir runs/sft_synth --loss-on assistant --lr-scale 0.3 --upsample smol-contraints=4 --upsample synth-constraints=2 --total-updates 5589 --seed 1337",
@@ -42,7 +42,7 @@
     "optimizer_and_schedule": "MuonAdamW from pretrained weights; peak LR = pretraining peaks x 0.3 (AdamW 1.8e-4, Muon 2.4e-4); 3% linear warmup (168 updates) then linear decay; weight decay 0.1; betas 0.9/0.95; grad clip 1.0; 5,589 updates (1 epoch); micro-batch 16 x 2 accumulation",
     "precision": "bf16 autocast, torch.compile, PyTorch 2.8.0+cu128",
     "eval_grid_tokens": 36569088,
-    "all_attempts_gpu_hours": "13.3 h of SFT training over 10 runs (plus about 1 h of pilots and smoke test); evaluation and idle time not logged separately; total bill USD 13.20"
+    "all_attempts_gpu_hours": "16.3 h of SFT training over 12 runs (plus about 1 h of pilots and smoke test); evaluation and idle time not logged separately; total bill USD 14.22"
   },
   "evaluation": {
     "final_ce": {
@@ -89,7 +89,9 @@
       "sft_assistant": "1da5baa3519eaa88ad4ecaa80e764617c4024e2950162d0fa19b61bf8ef2ad29",
       "sft_all": "f745da1eb8c4d98b4e97949ca2db6c42548e28c2560ec8d93992dc93f5aeb5be",
       "sft_frac25": "a7a85307dc4a6a2a2082a069aa5815d2024f893e13f88615392077eb34e9b06d",
-      "sft_frac50": "a9833492e49faa6db713a04f7c49c78249a7b7e1002b2233b81628bada273dc4"
+      "sft_frac50": "a9833492e49faa6db713a04f7c49c78249a7b7e1002b2233b81628bada273dc4",
+      "sft_assistant_s1338": "54dc6fd841be9327a38d439c508e0e4698375d1b779c8b54c3bb188da4566101",
+      "sft_all_s1338": "8dd5f119a3aa710112e56989b8f40140bdad5dea0adc1a74596c12b01ce5156d"
     },
     "benchmark_outputs": [
       "runs/eval/NAME/benchmarks.json",
@@ -97,7 +99,7 @@
     ],
     "task_specific_outputs": [
       "IFEval prompt strict: synthetic 0.170 / 0.168 / 0.183 vs constraints x4 0.135 / 0.153 / 0.146 (seeds 1337/1338/1339); three-seed paired bootstrap +2.9 points, 95% CI +1.2 to +4.6; targeted instructions +5.9 (+2.8 to +9.2); control instructions -1.1 (-3.8 to +1.7): runs/eval/seeds3_comparison.json",
-      "Exp. 1 answer-only vs all-token: +1.1 (-1.5 to +3.7); Exp. 2 constraints x4 vs answer-only: +0.4 (-2.4 to +3.3): runs/eval/compare_*.json",
+      "Exp. 1 answer-only vs all-token: seed 1337 +1.1 (-1.5 to +3.7), seed 1338 -1.3 (-3.7 to +1.1), mean of two seeds -0.1 (-2.0 to +1.8): runs/eval/seeds_exp1_comparison.json; Exp. 2 constraints x4 vs answer-only: +0.4 (-2.4 to +3.3): runs/eval/compare_*.json",
       "Quantity curve 25/50/100%: test CE 1.2545/1.1925/1.1341, IFEval 0.111/0.111/0.131",
       "No-repeat 6-gram decoding (separate analysis): runs/eval/norep6_*",
       "Blind human grading of 38 preregistered prompts: base 0.22/6, SFT 3.07-3.21/6: runs/eval/grading_results.json",
@@ -135,7 +137,7 @@
   ],
   "limitations": [
     "IFEval informed the choice of instruction types in experiments 2 and 3, so the synthetic gain is a coverage effect on known types",
-    "single seed for experiments 1 and 2 and for each point of the quantity curve; LR tuned once on a 21x shorter pilot and not re-tuned for the subsets",
+    "single seed for experiment 2 and for each point of the quantity curve (two seeds for experiment 1, three for experiment 3); LR tuned once on a 21x shorter pilot and not re-tuned for the subsets",
     "human grading on 38 prompts, mostly one grader per answer, graders were team members; 36 scores of one grader corrected by a rule",
     "about 40% of IFEval answers loop under greedy decoding; the model invents facts it does not know"
   ]

@@ -27,8 +27,10 @@ SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600"]
 TEXT, TEXT2, GRID, NEUTRAL = "#191919", "#666666", "#e6e6e6", "#9c9c9c"
 
 RECIPES = [  # (run, label, colour slot, line style: 0 solid, 1 dashed, 2 dotted)
-    ("sft_assistant", "SFT-risposte", 0, 0),
-    ("sft_all", "SFT-tutto", 1, 0),
+    ("sft_assistant", "SFT-risposte (seed 1337)", 0, 0),
+    ("sft_assistant_s1338", "SFT-risposte (seed 1338)", 0, 1),
+    ("sft_all", "SFT-tutto (seed 1337)", 1, 0),
+    ("sft_all_s1338", "SFT-tutto (seed 1338)", 1, 1),
     ("sft_constraints4", "SFT-vincoli×4 (seed 1337)", 2, 0),
     ("sft_constraints4_s1338", "SFT-vincoli×4 (seed 1338)", 2, 1),
     ("sft_constraints4_s1339", "SFT-vincoli×4 (seed 1339)", 2, 2),
@@ -51,8 +53,10 @@ IFEVAL_MODELS = [
     ("base50b", "Base 50B"),
     ("sft_frac25", "SFT-risposte · 25% dei dati"),
     ("sft_frac50", "SFT-risposte · 50% dei dati"),
-    ("sft_assistant", "SFT-risposte"),
-    ("sft_all", "SFT-tutto"),
+    ("sft_assistant", "SFT-risposte · seed 1337"),
+    ("sft_assistant_s1338", "SFT-risposte · seed 1338"),
+    ("sft_all", "SFT-tutto · seed 1337"),
+    ("sft_all_s1338", "SFT-tutto · seed 1338"),
     ("sft_constraints4", "SFT-vincoli×4 · seed 1337"),
     ("sft_constraints4_s1338", "SFT-vincoli×4 · seed 1338"),
     ("sft_constraints4_s1339", "SFT-vincoli×4 · seed 1339"),
@@ -64,15 +68,26 @@ IFEVAL_MODELS = [
 LANG = "en"
 DEC, THOUSANDS = ".", ","
 EN = {
+ "SFT-risposte (seed 1337)": "SFT-answers (seed 1337)",
+ "SFT-risposte (seed 1338)": "SFT-answers (seed 1338)",
+ "SFT-tutto (seed 1337)": "SFT-all-tokens (seed 1337)",
+ "SFT-tutto (seed 1338)": "SFT-all-tokens (seed 1338)",
+ "SFT-risposte · seed 1337": "SFT-answers · seed 1337",
+ "SFT-risposte · seed 1338": "SFT-answers · seed 1338",
+ "SFT-tutto · seed 1337": "SFT-all-tokens · seed 1337",
+ "SFT-tutto · seed 1338": "SFT-all-tokens · seed 1338",
+ "Esp. 1 · solo risposte − tutti i token, seed 1337": "Exp. 1 · answer-only − all-token loss, seed 1337",
+ "Esp. 1 · solo risposte − tutti i token, seed 1338": "Exp. 1 · answer-only − all-token loss, seed 1338",
+ "Esp. 1 · media dei due seed": "Exp. 1 · mean of the two seeds",
  "SFT-vincoli×4 (seed 1339)": "SFT-constraints×4 (seed 1339)",
  "SFT-sintetici (seed 1339)": "SFT-synthetic (seed 1339)",
  "SFT-vincoli×4 · seed 1339": "SFT-constraints×4 · seed 1339",
  "SFT-sintetici · seed 1339": "SFT-synthetic · seed 1339",
  "SFT-risposte · 25% dei dati": "SFT-answers · 25% of the data",
  "SFT-risposte · 50% dei dati": "SFT-answers · 50% of the data",
- "le 8 curve quasi coincidono\n(a fine training differiscono < 0,01)": "the 8 curves almost coincide\n(final difference < 0.01)",
- "Curve di training degli 8 modelli SFT da una epoca intera (valutazione ogni 10% dell'epoca)": "Training curves of the 8 full-epoch SFT models (evaluated every 10% of the epoch)",
- "Obiettivo: loss sulle sole risposte (7 modelli)": "Objective: loss on answer tokens only (7 models)",
+ "le 10 curve quasi coincidono\n(a fine training differiscono < 0,01)": "the 10 curves almost coincide\n(final difference < 0.01)",
+ "Curve di training dei 10 modelli SFT da una epoca intera (valutazione ogni 10% dell'epoca)": "Training curves of the 10 full-epoch SFT models (evaluated every 10% of the epoch)",
+ "Obiettivo: loss sulle sole risposte (8 modelli)": "Objective: loss on answer tokens only (8 models)",
  "Esp. 3 · sintetici − vincoli×4, seed 1339": "Exp. 3 · synthetic − constraints×4, seed 1339",
  "Esp. 3 · media dei tre seed": "Exp. 3 · mean of the three seeds",
  "Quantità · 25% − 100% dei dati": "Quantity · 25% − 100% of the data",
@@ -87,7 +102,7 @@ EN = {
  "punti percentuali; barre = IC 95% bootstrap appaiato": "percentage points; bars = 95% CI, paired bootstrap",
  "Regola anti-ripetizione (vietato ripetere 6 token già scritti): analisi separata dalla greedy": "No-repeat rule (no 6-token sequence may be written twice): separate analysis, not the main greedy results",
  "loss sulle risposte del dev": "dev answer loss",
- "SFT-tutto: obiettivo diverso, loss su tutti i token": "SFT-all-tokens: different objective, loss on every token",
+ "SFT-tutto (2 seed): obiettivo diverso, loss su tutti i token": "SFT-all-tokens (2 seeds): different objective, loss on every token",
  "Loss di training per aggiornamento (linea piena: media mobile su 100 aggiornamenti; chiara: valori registrati ogni 10)": "Training loss per update (solid: moving average over 100 updates; light: values logged every 10)",
  "SFT-vincoli×4 (seed 1337)": "SFT-constraints×4 (seed 1337)",
  "SFT-vincoli×4 (seed 1338)": "SFT-constraints×4 (seed 1338)",
@@ -169,9 +184,9 @@ def fig_curves(runs: Path, out: Path):
         ax.yaxis.set_major_formatter(comma)
         ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{int(v):,}".replace(",", THOUSANDS)))
     axes[0].legend(frameon=False, fontsize=8.5, labelcolor=TEXT, loc="center right")
-    axes[0].text(5589, 1.21, T("le 8 curve quasi coincidono\n(a fine training differiscono < 0,01)"),
+    axes[0].text(5589, 1.21, T("le 10 curve quasi coincidono\n(a fine training differiscono < 0,01)"),
                  color=TEXT2, fontsize=8, ha="right", va="bottom")
-    fig.suptitle(T("Curve di training degli 8 modelli SFT da una epoca intera (valutazione ogni 10% dell'epoca)"),
+    fig.suptitle(T("Curve di training dei 10 modelli SFT da una epoca intera (valutazione ogni 10% dell'epoca)"),
                  color=TEXT, fontsize=12, x=0.01, ha="left")
     fig.savefig(out / "fig1_curve_training.png", dpi=200, facecolor="white")
     plt.close(fig)
@@ -222,11 +237,14 @@ def fig_differences(runs: Path, out: Path):
         r = json.loads((ev / name).read_text())["prompt_level_strict_acc"]
         return r["difference"], *r["ci95"]
     seeds = json.loads((ev / "seeds3_comparison.json").read_text())
+    exp1 = json.loads((ev / "seeds_exp1_comparison.json").read_text())["prompt_level_strict"]
     def pooled(key):
         r = seeds[key]
         return r["difference"], *r["ci95"]
     rows = [
-        (T("Esp. 1 · solo risposte − tutti i token"), cmp("compare_sft_assistant_vs_sft_all.json"), "prompt"),
+        (T("Esp. 1 · solo risposte − tutti i token, seed 1337"), cmp("compare_sft_assistant_vs_sft_all.json"), "prompt"),
+        (T("Esp. 1 · solo risposte − tutti i token, seed 1338"), cmp("compare_sft_assistant_s1338_vs_sft_all_s1338.json"), "prompt"),
+        (T("Esp. 1 · media dei due seed"), (exp1["difference"], *exp1["ci95"]), "prompt"),
         (T("Esp. 2 · vincoli×4 − solo risposte"), cmp("compare_sft_constraints4_vs_sft_assistant.json"), "prompt"),
         (T("Esp. 3 · sintetici − vincoli×4, seed 1337"), cmp("compare_sft_synth_vs_sft_constraints4.json"), "prompt"),
         (T("Esp. 3 · sintetici − vincoli×4, seed 1338"), cmp("compare_sft_synth_s1338_vs_sft_constraints4_s1338.json"), "prompt"),
@@ -291,17 +309,17 @@ def fig_train(runs: Path, out: Path, window: int = 10):
     """
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), constrained_layout=True, sharey=True)
     for run, label, slot, style_id in RECIPES:
-        ax = axes[1] if run == "sft_all" else axes[0]
+        ax = axes[1] if run.startswith("sft_all") else axes[0]
         steps, loss = training_losses(runs / run / "metrics.jsonl")
         ls = LINESTYLES[style_id]
         ax.plot(steps, loss, color=SERIES[slot], lw=0.6, alpha=0.25)
         ax.plot(steps, moving_average(loss, window), color=SERIES[slot], lw=2, ls=ls, label=T(label))
-    for ax, run, name in ((axes[0], "sft_assistant", "SFT-risposte"), (axes[1], "sft_all", "SFT-tutto")):
+    for ax, run, name in ((axes[0], "sft_assistant", "SFT-risposte"), (axes[1], "sft_all", "SFT-tutto")):  # seed 1337
         ev_steps, dev, _ = evaluations(runs / run / "metrics.jsonl")
         ax.plot(ev_steps, dev, ls="none", marker="o", ms=5, mfc="white", mec=TEXT, mew=1.3,
                 label=T("loss sulle risposte del dev") + f" ({T(name)})")
-    titles = [T("Obiettivo: loss sulle sole risposte (7 modelli)"),
-              T("SFT-tutto: obiettivo diverso, loss su tutti i token")]
+    titles = [T("Obiettivo: loss sulle sole risposte (8 modelli)"),
+              T("SFT-tutto (2 seed): obiettivo diverso, loss su tutti i token")]
     for ax, title in zip(axes, titles):
         style(ax)
         ax.set_title(title, color=TEXT, fontsize=11, loc="left")

@@ -14,7 +14,7 @@ All numbers in this report were measured by us, except where a value is explicit
 
 | # | Hypothesis | Outcome |
 |---|---|---|
-| Main | Computing the loss on assistant tokens only beats the loss on all tokens on IFEval | **Not confirmed (null).** +1.1 points, 95% CI −1.5 to +3.7. The all-token loss forgets less (L2 3.23 vs 3.33). |
+| Main | Computing the loss on assistant tokens only beats the loss on all tokens on IFEval | **Not confirmed (null), replicated over two seeds:** mean −0.1 points, 95% CI −2.0 to +1.8 (seed 1337 +1.1, seed 1338 −1.3). The all-token loss forgets less in both seeds (L2 3.23 vs 3.33). |
 | Exp. 2 | Seeing SmolTalk's constraint subset 4× at equal compute improves IFEval | **Not confirmed overall** (+0.4, CI −2.4 to +3.3); **format instructions improve** (+12.7, CI +5.1 to +20.5). |
 | Exp. 3 | Adding 10,000 rule-built, program-verified constraint examples improves IFEval, specifically on the instruction types they cover | **Confirmed and replicated over three seeds:** +2.9 points (CI +1.2 to +4.6); targeted instructions +5.9 (CI +2.8 to +9.2); control instructions −1.1 (CI −3.8 to +1.7). |
 | Quantity | More conversations (25% → 50% → 100%, one epoch each) lower the loss but barely change IFEval | **Confirmed:** test loss 1.2545 → 1.1925 → 1.1341; IFEval differences −2.0 and −2.0 points (CIs include 0); forgetting grows with data. |
@@ -55,8 +55,8 @@ There is no numeric target for track E (the course CE target of 3.008 applies to
 
 | Run | Change from its control | Data seen |
 |---|---|---|
-| SFT-answers (`sft_assistant`) | main arm: loss on assistant tokens only | 1 epoch of SmolTalk |
-| SFT-all-tokens (`sft_all`) | loss on every token | same |
+| SFT-answers (`sft_assistant`, seeds 1337/1338) | main arm: loss on assistant tokens only | 1 epoch of SmolTalk |
+| SFT-all-tokens (`sft_all`, seeds 1337/1338) | loss on every token | same |
 | SFT-constraints×4 (`sft_constraints4`, seeds 1337/1338/1339) | `smol-contraints` subset (name as in the dataset) upsampled ×4, still 5,589 updates; excess packed rows dropped at random | constraint subset 0.8% → 3.9% of tokens |
 | SFT-synthetic (`sft_synth`, seeds 1337/1338/1339) | as constraints×4, plus 10,000 synthetic conversations seen twice, still 5,589 updates | synthetic data 1.7% of tokens |
 | SFT-answers 25% / 50% (`sft_frac25`, `sft_frac50`) | first 105,925 / 211,850 conversations of the stored train order (already shuffled with seed 1337, so the subsets are random and nested), one epoch each: 1,398 / 2,794 updates | 25% / 50% of SmolTalk |
@@ -100,8 +100,8 @@ Expected train sizes are 423,699 conversations / 339,188,628 tokens and 433,699 
 
 **Training** (common options: `--loss-on assistant --lr-scale 0.3`)
 ```bash
-python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_assistant --loss-on assistant --lr-scale 0.3
-python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_all --loss-on all --lr-scale 0.3
+python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_assistant --loss-on assistant --lr-scale 0.3   # also --seed 1338
+python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_all --loss-on all --lr-scale 0.3               # also --seed 1338
 python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_constraints4 --loss-on assistant --lr-scale 0.3 \
     --upsample smol-contraints=4 --total-updates 5589 --seed 1337          # also --seed 1338 / 1339
 python sft_train.py --data-dir data/sft_synth --out-dir runs/sft_synth --loss-on assistant --lr-scale 0.3 \
@@ -126,7 +126,7 @@ python sft_eval.py --checkpoint runs/NAME/final.pt --out-dir runs/eval/norep6_NA
     --no-test-loss --test-generations 0 --prompts-file eval/fixed_prompts.jsonl --no-repeat-ngram 6
 python make_figures.py --lang en        # figures/ (Italian copy: --lang it --out-dir figures/it)
 ```
-The scripts `run_all.sh`, `run_eval.sh`, `run_improve.sh`, `run_synth.sh`, `run_seed.sh` and `run_final.sh` run each stage end to end. They can be resumed (finished parts are skipped) and they verify data sizes before training.
+The scripts `run_all.sh`, `run_eval.sh`, `run_improve.sh`, `run_synth.sh`, `run_seed.sh`, `run_final.sh` and `run_seed_exp1.sh` run each stage end to end. They can be resumed (finished parts are skipped) and they verify data sizes before training.
 
 **Inference**
 ```bash
@@ -152,8 +152,10 @@ python chat.py --checkpoint runs/sft_synth/final.pt --prompt "Write about the ci
 | Configuration | Params (total = trainable) | SFT token positions | Test answer CE | L2 CE (full vocab) | IFEval prompt strict / loose | IFEval instr. strict / loose | Stops on IFEval | ARC-E acc | ARC-C acc_norm | HellaSwag acc_norm | PIQA acc | GPU-h (train) | Peak VRAM |
 |---|---:|---:|---:|---:|---|---|---:|---:|---:|---:|---:|---:|---:|
 | Base 50B (supplied) | 146,496,016 | 0 | 1.8879 | 2.7995 | 0.207 / 0.220 | 0.319 / 0.337 | 0.0% | 0.584 | 0.279 | 0.391 | 0.675 | — | — |
-| SFT-answers (control) | 146,496,016 | 366.3M | **1.1341** | 3.3302 | 0.131 / 0.153 | 0.246 / 0.275 | 61.9% | 0.518 | 0.249 | 0.365 | 0.636 | 1.30 | 15.9 GiB |
-| SFT-all-tokens (ablation) | 146,496,016 | 366.3M | 1.1389 | **3.2315** | 0.120 / 0.144 | 0.228 / 0.266 | 58.8% | 0.520 | 0.252 | 0.375 | 0.633 | 1.31 | 15.9 GiB |
+| SFT-answers, seed 1337 (control) | 146,496,016 | 366.3M | **1.1341** | 3.3302 | 0.131 / 0.153 | 0.246 / 0.275 | 61.9% | 0.518 | 0.249 | 0.365 | 0.636 | 1.30 | 15.9 GiB |
+| SFT-answers, seed 1338 | 146,496,016 | 366.3M | 1.1341 | 3.3312 | 0.118 / 0.148 | 0.236 / 0.271 | 58.0% | 0.519 | 0.259 | 0.365 | 0.636 | 1.49 | 15.9 GiB |
+| SFT-all-tokens, seed 1337 (ablation) | 146,496,016 | 366.3M | 1.1389 | **3.2315** | 0.120 / 0.144 | 0.228 / 0.266 | 58.8% | 0.520 | 0.252 | 0.375 | 0.633 | 1.31 | 15.9 GiB |
+| SFT-all-tokens, seed 1338 | 146,496,016 | 366.3M | 1.1385 | 3.2329 | 0.131 / 0.161 | 0.235 / 0.276 | 55.6% | 0.509 | 0.264 | 0.377 | 0.637 | 1.49 | 15.9 GiB |
 | SFT-constraints×4, seed 1337 | 146,496,016 | 366.3M | 1.1351 | 3.3296 | 0.135 / 0.165 | 0.259 / 0.305 | 60.6% | 0.521 | 0.257 | 0.366 | 0.650 | 1.52 | 15.9 GiB |
 | SFT-constraints×4, seed 1338 | 146,496,016 | 366.3M | 1.1350 | 3.3290 | 0.153 / 0.187 | 0.265 / 0.308 | 64.5% | 0.526 | 0.253 | 0.366 | 0.646 | 1.80 | 15.9 GiB |
 | SFT-constraints×4, seed 1339 | 146,496,016 | 366.3M | 1.1350 | 3.3319 | 0.146 / 0.177 | 0.264 / 0.302 | 61.4% | 0.532 | 0.253 | 0.362 | 0.645 | 1.48 | 15.9 GiB |
@@ -172,7 +174,9 @@ Notes:
 
 | Comparison | Difference (points) | 95% CI |
 |---|---:|---|
-| Exp. 1: answer-only − all-token loss | +1.1 | −1.5 .. +3.7 |
+| Exp. 1: answer-only − all-token loss, seed 1337 | +1.1 | −1.5 .. +3.7 |
+| Exp. 1, seed 1338 | −1.3 | −3.7 .. +1.1 |
+| **Exp. 1, mean of two seeds** | **−0.1** | **−2.0 .. +1.8** |
 | Exp. 2: constraints×4 − answer-only | +0.4 | −2.4 .. +3.3 |
 | Exp. 2, format instructions (`detectable_format`, 157 instr.) | +12.7 | +5.1 .. +20.5 |
 | Exp. 3: synthetic − constraints×4, seed 1337 | +3.5 | +0.6 .. +6.5 |
@@ -181,6 +185,7 @@ Notes:
 | **Exp. 3, mean of three seeds** | **+2.9** | **+1.2 .. +4.6** |
 | Exp. 3, targeted instructions (230, seed mean, instruction level) | +5.9 | +2.8 .. +9.2 |
 | Exp. 3, control instructions (119, seed mean, instruction level) | −1.1 | −3.8 .. +1.7 |
+| Seed noise, answer-only / all-token: 1338 − 1337 | −1.3 / +1.1 | −3.7 .. +1.1 / −1.3 .. +3.5 |
 | Seed noise, constraints×4: 1338 − 1337 / 1339 − 1337 | +1.8 / +1.1 | −0.7 .. +4.4 / −1.7 .. +3.9 |
 | Seed noise, synthetic: 1338 − 1337 / 1339 − 1337 | −0.2 / +1.3 | −3.1 .. +3.0 / −1.8 .. +4.4 |
 | Quantity: 25% − 100% / 50% − 100% | −2.0 / −2.0 | −4.8 .. +0.7 / −4.6 .. +0.6 |
@@ -226,7 +231,7 @@ On the 38 preregistered prompts, the share of SFT answers that stop rises to 95�
 
 ### Training curves (Figures 1 and 4)
 
-- **Dev answer loss** falls from 1.891 (base) to about 1.14 for all eight full-epoch runs; the final values differ by less than 0.01.
+- **Dev answer loss** falls from 1.891 (base) to about 1.14 for all ten full-epoch runs; the final values differ by less than 0.01.
 - **Frozen L2 loss** rises from 2.80 to about 3.33, or 3.23 with the all-token loss.
 - **Training loss** of the answer-only runs ends at the dev value (1.139 for SFT-answers, averaged over the last 500 updates), so a single epoch shows no overfitting.
 - **Different objective.** The all-token run optimises a different objective and is plotted separately.
@@ -234,11 +239,11 @@ On the 38 preregistered prompts, the share of SFT answers that stop rises to 95�
 ## Interpretation
 
 **What the ablations establish.**
-1. **The loss mask is not what limits instruction following.** Answer-only and all-token losses give the same IFEval and the same human scores. The only measurable difference is forgetting: training on prompts as well keeps the model closer to plain text (L2 3.23 vs 3.33, slightly better HellaSwag).
+1. **The loss mask is not what limits instruction following.** Answer-only and all-token losses give the same IFEval over two seeds (mean −0.1 points, CI −2.0 to +1.8; the sign flips between seeds) and the same human scores. The only measurable difference is forgetting: training on prompts as well keeps the model closer to plain text (L2 3.23 vs 3.33, slightly better HellaSwag).
 2. **More of the same data does not help IFEval.** Quadrupling the constraint subset (Exp. 2) and quadrupling the number of conversations (quantity curve) both lower the loss on the corresponding data. They raise IFEval only in categories that the data already covers (format: +12.7) or not at all, and more data costs more forgetting. A second epoch would most likely behave the same way.
 3. **Coverage of instruction types is what helps.** Ten thousand synthetic examples (1.7% of tokens) improve exactly the six targeted types: lowercase 0.00 → 0.15, whole reply in quotes 0.07 → 0.22 at seed 1337. The five untouched types do not move. Simple global rules are learned; rules that require copying or structuring text exactly (repeat the prompt, JSON, exact closing sentence) barely improve, partly because loops prevent the model from reaching the end of its answer.
 
-**Effect size versus variability.** Retraining the same recipe with another seed moves IFEval by up to 1.8 points (CIs including zero), comparable to the effects in Exp. 1 and Exp. 2. That is why Exp. 3 was replicated: two of its three seeds are individually significant, and the three-seed mean (+2.9, CI +1.2 to +4.6) is larger than the seed noise. Human grading, with 38 prompts, can only resolve large effects (base vs SFT).
+**Effect size versus variability.** Retraining the same recipe with another seed moves IFEval by up to 1.8 points (CIs including zero), comparable to the effects in Exp. 1 and Exp. 2. That is why both the main experiment and Exp. 3 were replicated. Exp. 1's +1.1 at seed 1337 became −1.3 at seed 1338. In Exp. 3, two of its three seeds are individually significant, and the three-seed mean (+2.9, CI +1.2 to +4.6) is larger than the seed noise. Human grading, with 38 prompts, can only resolve large effects (base vs SFT).
 
 **Could something else explain the results?**
 - **Compute is equal** for every recipe comparison (5,589 updates), except in the quantity study, where data and compute change together by design.
@@ -263,7 +268,7 @@ On the 38 preregistered prompts, the share of SFT answers that stop rises to 95�
 - **Copying.** The SFT models still copy the prompt in 85–112 of 541 IFEval answers.
 
 **Negative results** (all reported):
-- Exp. 1 (null);
+- Exp. 1 (null, two seeds);
 - Exp. 2 overall (null);
 - the quantity curve on IFEval (null);
 - secondary predictions that failed: in Exp. 2 the stopping rate did not rise; in Exp. 3 two small sources exceeded the 0.02 test-loss tolerance.
@@ -271,15 +276,15 @@ On the 38 preregistered prompts, the share of SFT answers that stop rises to 95�
 ## Cost and limitations
 
 **Compute and cost**
-- **Training:** 10 SFT trainings totalling about **13.3 GPU-hours**: 8 full-epoch runs (1.30–1.80 h each) and the two quantity runs (0.40 h and 0.75 h), plus about 1 hour of LR pilots (8 short runs) and a 30-update smoke test.
+- **Training:** 12 SFT trainings totalling about **16.3 GPU-hours**: 10 full-epoch runs (1.30–1.80 h each) and the two quantity runs (0.40 h and 0.75 h), plus about 1 hour of LR pilots (8 short runs) and a 30-update smoke test.
 - **Not logged per run:** evaluation, data preparation, interruptions and idle time.
-- **Total bill:** **USD 13.20** for RTX 3090 rental (Vast.ai, one GPU at a time). This includes one abandoned machine with a broken network, interrupted sessions, and a night in which the last session sat idle after the bug above.
+- **Total bill:** **USD 14.22** for RTX 3090 rental (Vast.ai, one GPU at a time): USD 8.50 up to 07/12, USD 4.70 for the final studies on 12–13/12 and USD 1.02 for the second Exp. 1 seed on 14/12. This includes one abandoned machine with a broken network, interrupted sessions, and a night in which the last session sat idle after the bug above.
 - **Preprocessing:** data preparation took about 3 minutes and synthetic-data generation a few minutes. Analyses ran on a laptop CPU at no cost. No teacher model or paid API was used.
 - **Inherited:** 50B pretraining tokens from the course, not included in our cost.
 
 **Limitations**
 - **IFEval was not fully untouched.** It informed the design of Exp. 2 and Exp. 3, so the Exp. 3 result is a coverage effect on known instruction types.
-- **Single seed** for Exp. 1, Exp. 2 and each point of the quantity curve.
+- **Single seed** for Exp. 2 and each point of the quantity curve (two seeds for Exp. 1, three for Exp. 3).
 - **Learning rate** tuned once on a 21× shorter pilot.
 - **Human grading:** 38 prompts; mostly one grader per answer; graders were team members who knew the hypotheses, though blind to the model; one grader's scores were corrected by a rule (disclosed above).
 - **Near-duplicates** were checked on the first user turn and first answer only, with a 50% coverage threshold of our choice (20% and 80% are also reported in `PROPOSAL.md`).
@@ -302,7 +307,7 @@ On the 38 preregistered prompts, the share of SFT answers that stop rises to 95�
 **Raw evidence** (`runs/`, not in Git; available on request or in the course storage):
 - per run: `metrics.jsonl`, `run_config.json`, `summary.json`;
 - per model under `runs/eval/`: `report.json`, `ifeval_responses.jsonl`, `test_generations.jsonl`, `l2_validation.json`, `benchmarks.json`, `fixed_prompts.jsonl`;
-- comparisons: `compare_*.json`, `categories_*.json`, `seeds_comparison.json`, `seeds3_comparison.json`;
+- comparisons: `compare_*.json`, `categories_*.json`, `seeds_comparison.json`, `seeds3_comparison.json`, `seeds_exp1_comparison.json`;
 - analyses: `ifeval_analysis*.json`, `test_loss_clean.json`, `data_check/`;
 - human grading: `grading_finale.xlsx/.json`, `grading_results.json`;
 - logs and tables: `run_*.log`, `tabella_*.txt`;
@@ -315,7 +320,9 @@ On the 38 preregistered prompts, the share of SFT answers that stop rises to 95�
 | Run | SHA256 |
 |---|---|
 | sft_assistant | `1da5baa3519eaa88ad4ecaa80e764617c4024e2950162d0fa19b61bf8ef2ad29` |
+| sft_assistant_s1338 | `54dc6fd841be9327a38d439c508e0e4698375d1b779c8b54c3bb188da4566101` |
 | sft_all | `f745da1eb8c4d98b4e97949ca2db6c42548e28c2560ec8d93992dc93f5aeb5be` |
+| sft_all_s1338 | `8dd5f119a3aa710112e56989b8f40140bdad5dea0adc1a74596c12b01ce5156d` |
 | sft_constraints4 | `93523e836340f2facf0693d31e65ac01b040561d945f3f943da1e48de379f791` |
 | sft_constraints4_s1338 | `439b8a22d5e6c160bcb8c237bc5a66b3f3502be98458c09590927ea370ff51de` |
 | sft_constraints4_s1339 | `465e73bd6b25227ff414e45a135325d9acc441b30c652dd28ca34fcd52ae2fd7` |

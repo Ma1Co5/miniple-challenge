@@ -97,7 +97,7 @@
     Misure reali: preparazione dati 6 minuti; prova tecnica 2,3 minuti; ogni run del pilota circa 6,8 minuti; run completo stimato circa 1,5 ore.
 
   - Budget assegnato dal docente: [DA COMPLETARE].
-  - Spesa reale su Vast.ai: **13,20 $ in totale** (vedi "Costo totale" sotto il registro).
+  - Spesa reale su Vast.ai: **14,22 $ in totale** (vedi "Costo totale" sotto il registro).
 
 - **Pilota, controllo di correttezza, ablation:**
   - **Correttezza:**
@@ -527,6 +527,24 @@ Eseguiti con `run_final.sh` su una RTX 3090 (12–13/12). I quattro checkpoint n
 - **Regola di decisione:** la media dei due seed diventa il risultato principale dell'esperimento 1, qualunque sia; nessun seed viene escluso. Se l'IC contiene lo zero, l'ipotesi principale resta non confermata, ora su due seed.
 - **Costo stimato:** circa 2,7 ore di training e 1,2 ore di valutazione (circa 0,90 $). Il credito residuo è circa 1,78 €: lo script fa prima i training e le valutazioni, poi i confronti.
 
+### Risultati del secondo seed per l'esperimento principale (14/12/2026)
+
+Eseguito con `run_seed_exp1.sh` su una RTX 3090. Checkpoint scaricati e verificati con SHA256: `sft_assistant_s1338` `54dc6fd8…`, `sft_all_s1338` `8dd5f119…`. Training: 1,49 ore ciascuno.
+
+| | SFT-risposte | SFT-tutto | Differenza (IC 95%) |
+|---|---:|---:|---|
+| Seed 1337 | 0,131 | 0,120 | +1,1 (−1,5 .. +3,7) |
+| Seed 1338 | 0,118 | 0,131 | −1,3 (−3,7 .. +1,1) |
+| **Media dei due seed** | **0,125** | **0,126** | **−0,1 (−2,0 .. +1,8)** |
+
+- **Previsione principale non confermata, ora su due seed:** al seed 1338 la differenza cambia segno e la media è praticamente zero, con un intervallo più stretto (circa ±2 punti). Tutte le istruzioni: +1,0 (IC da −0,9 a +2,9). Il +1,1 del seed 1337 era nella variabilità del training.
+- **Previsioni secondarie confermate:**
+  - SFT-tutto dimentica meno anche al seed 1338: L2 3,233 contro 3,331 (seed 1337: 3,232 contro 3,330);
+  - loss di test quasi uguale: 1,1341 contro 1,1385;
+  - rumore tra seed della stessa ricetta: −1,3 (SFT-risposte) e +1,1 (SFT-tutto), entrambi con IC che contiene lo zero.
+- Seed 1338: si ferma da solo 58,0% e 55,6%; cicli 191 e 202 risposte su 541; benchmark entro le oscillazioni già viste (HellaSwag acc_norm 0,365 e 0,377).
+- **Conclusione:** il tipo di loss (solo risposte o tutti i token) non cambia l'instruction following; cambia solo la dimenticanza, a favore della loss su tutti i token.
+
 ## Domande per il docente
 
 1. Quante ore GPU abbiamo e qual è la scadenza?
@@ -556,11 +574,11 @@ Eseguiti con `run_final.sh` su una RTX 3090 (12–13/12). I quattro checkpoint n
 | seed-1339 | Vincoli×4 e sintetici con `--seed 1339`, tutto il resto identico | 1339 | 2 × 366M slot | 2,94 | ✅ Seed 1339: +3,7 (IC da +0,7 a +6,7). Media dei tre seed: +2,9 (IC da +1,2 a +4,6); allenati +5,9, controllo invariato | Report |
 | quantità-25/50 | SFT-risposte su 25% e 50% del train (sottoinsiemi casuali annidati), una epoca ciascuno | 1337 | 92M e 183M slot | 0,40 + 0,75 | ✅ Test 1,2545 / 1,1925 / 1,1341 (25/50/100%); L2 3,148 / 3,228 / 3,330; IFEval 0,111 / 0,111 / 0,131 (differenze non dimostrabili) | Report |
 | anti-ripetizione | Greedy con divieto di ripetere 6-grammi nella risposta (`--no-repeat-ngram 6`), analisi separata | — | — | circa 1 | ✅ Cicli SFT da circa 170 a 0–2 su 541; si ferma da circa 60% a oltre 80%; IFEval invariato (−2,8 solo al 25%); il base non si ferma comunque | Report |
-| seed-1338-esp1 | SFT-risposte e SFT-tutto con `--seed 1338`, tutto il resto identico | 1338 | 2 × 366M slot | — | ⏳ pre-registrato il 14/12 | Media dei due seed |
+| seed-1338-esp1 | SFT-risposte e SFT-tutto con `--seed 1338`, tutto il resto identico | 1338 | 2 × 366M slot | 2,98 | ✅ Seed 1338: −1,3 (IC da −3,7 a +1,1). Media dei due seed: −0,1 (IC da −2,0 a +1,8): nullo; SFT-tutto dimentica meno (L2 3,233 contro 3,331) | Report |
 
-### Costo totale (dalla pagina Billing di Vast.ai, letta il 14/12/2026)
+### Costo totale (dalla pagina Billing di Vast.ai, letta il 14/12/2026 a fine giornata)
 
-- **Spesa totale: 13,20 $**, tutta per istanze GPU (RTX 3090, una alla volta): 8,50 $ fino al 07/12 e 4,70 $ per gli studi finali del 12–13/12. Serverless e volumi: 0,00 $. Il totale comprende anche le macchine perse o distrutte (la prima macchina in Taiwan con la rete non funzionante, le sessioni interrotte) e tutti i piloti.
+- **Spesa totale: 14,22 $**, tutta per istanze GPU (RTX 3090, una alla volta): 8,50 $ fino al 07/12, 4,70 $ per gli studi finali del 12–13/12 e 1,02 $ per il secondo seed dell'esperimento principale del 14/12. Serverless e volumi: 0,00 $. Il totale comprende anche le macchine perse o distrutte (la prima macchina in Taiwan con la rete non funzionante, le sessioni interrotte) e tutti i piloti.
 - Spesa per giorno, letta dal grafico (valori approssimati al decimo di dollaro):
 
   | Giorno | Spesa | Attività principale |
@@ -573,8 +591,10 @@ Eseguiti con `run_final.sh` su una RTX 3090 (12–13/12). I quattro checkpoint n
   | 07/12 | circa 1,2 $ | replica con il seed 1338 (`run_seed.sh`) |
   | 12/12 | circa 2,45 $ | studi finali: seed 1339, curva della quantità, anti-ripetizione (`run_final.sh`) |
   | 13/12 | circa 2,25 $ | fine di `run_final.sh` dopo la correzione del passo 12, compresa l'attesa notturna |
+  | 14/12 | 1,02 $ | secondo seed dell'esperimento principale (`run_seed_exp1.sh`) |
 
-- Ore di training misurate dai log (`metrics.jsonl`, evento `complete`): 1,30 + 1,31 + 1,52 + 1,47 + 1,80 + 1,78 = circa 9,2 ore per i 6 run completi fino al 07/12, più 1,48 + 1,46 + 0,40 + 0,75 = 4,1 ore per gli studi finali: **circa 13,3 ore in tutto**. Piloti, valutazioni, preparazione dei dati e tempi morti sono in più e sono compresi nella spesa.
+- Ore di training misurate dai log (`metrics.jsonl`, evento `complete`): 1,30 + 1,31 + 1,52 + 1,47 + 1,80 + 1,78 = circa 9,2 ore per i 6 run completi fino al 07/12, più 1,48 + 1,46 + 0,40 + 0,75 = 4,1 ore per gli studi finali, più 1,49 + 1,49 = 3,0 ore per il secondo seed dell'esperimento principale (14/12): **circa 16,3 ore in tutto**.
+- Spesa della sessione del 14/12 (secondo seed dell'esperimento principale): **1,02 $**. Piloti, valutazioni, preparazione dei dati e tempi morti sono in più e sono compresi nella spesa.
 - Il pretraining ereditato (50B token) è un budget separato del docente e non è incluso.
 - Lavoro su CPU senza costo (Mac): analisi degli errori, set di prompt, valutazione umana, quasi-duplicati, controllo dei dati, figure.
 
