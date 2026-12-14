@@ -97,7 +97,7 @@
     Misure reali: preparazione dati 6 minuti; prova tecnica 2,3 minuti; ogni run del pilota circa 6,8 minuti; run completo stimato circa 1,5 ore.
 
   - Budget assegnato dal docente: [DA COMPLETARE].
-  - Spesa reale su Vast.ai: **8,50 $ in totale** (vedi "Costo totale" sotto il registro).
+  - Spesa reale su Vast.ai: **13,20 $ in totale** (vedi "Costo totale" sotto il registro).
 
 - **Pilota, controllo di correttezza, ablation:**
   - **Correttezza:**
@@ -469,6 +469,64 @@ Tre studi da eseguire nella stessa sessione con `run_final.sh`. Tutto quello che
 
 - **Costo stimato complessivo:** circa 4,5 ore di training, 3 ore di valutazione e 1 ora di decodifica anti-ripetizione (circa 2–2,5 $ alle tariffe pagate finora).
 
+### Risultati degli studi finali (13/12/2026)
+
+Eseguiti con `run_final.sh` su una RTX 3090 (12–13/12). I quattro checkpoint nuovi sono stati scaricati e verificati con SHA256 (coincidono con quelli registrati in `summary.json`): `sft_constraints4_s1339` `465e73bd…`, `sft_synth_s1339` `9a5679b7…`, `sft_frac25` `a7a85307…`, `sft_frac50` `a9833492…`. Un errore di lettura nel controllo dei 38 prompt (risposte che contengono il carattere U+2028, che `splitlines()` tratta come a capo) è stato corretto (`fixed_prompts.py`, test aggiunto) e lo script è stato ripreso senza rifare training o valutazioni.
+
+**A. Terzo seed.** Tutte le previsioni pre-registrate sono confermate.
+
+| Seed | SFT-vincoli×4 | SFT-sintetici | Differenza (IC 95%) |
+|---|---:|---:|---|
+| 1337 | 0,135 | 0,170 | +3,5 (+0,6 .. +6,5) |
+| 1338 | 0,153 | 0,168 | +1,5 (−1,5 .. +4,4) |
+| 1339 | 0,146 | 0,183 | +3,7 (+0,7 .. +6,7) |
+| **Media dei tre seed** | **0,145** | **0,174** | **+2,9 (+1,2 .. +4,6)** |
+
+- Gruppo *allenati*: 0,070 → 0,129, **+5,9 punti (IC da +2,8 a +9,2)**. Gruppo *di controllo*: 0,056 → 0,045, −1,1 (IC da −3,8 a +1,7). Tutte le istruzioni: +3,0 (IC da +1,4 a +4,7).
+- Rumore tra seed della stessa ricetta: +1,1 (vincoli×4, 1339 contro 1337) e +1,3 (sintetici), entrambi con IC che contiene lo zero; minore dell'effetto.
+- Seed 1339: loss di test 1,1350 e 1,1356; L2 3,332 per entrambi; benchmark entro le oscillazioni già viste.
+- **Conclusione:** l'effetto dei dati sintetici è replicato su tre seed ed è concentrato sulle istruzioni che allenano.
+
+**B. Curva della quantità.** Previsioni confermate.
+
+| Dati | Conversazioni | Aggiornamenti | Ore | Dev | Test | L2 | IFEval strict | Si ferma |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 25% | 105.925 | 1.398 | 0,40 | 1,2592 | 1,2545 | 3,148 | 0,111 | 66,5% |
+| 50% | 211.850 | 2.794 | 0,75 | 1,1972 | 1,1925 | 3,228 | 0,111 | 63,2% |
+| 100% (SFT-risposte) | 423.699 | 5.589 | 1,30 | 1,1393 | 1,1341 | 3,330 | 0,131 | 61,9% |
+
+- La loss scende in modo regolare con i dati; la dimenticanza (L2) cresce con i dati, e i benchmark sono leggermente migliori con meno dati (per esempio HellaSwag acc_norm 0,379 al 25% contro 0,365 al 100%).
+- IFEval: 25% e 50% contro 100% −2,0 punti ciascuno (IC da −4,8 a +0,7 e da −4,6 a +0,6): nessuna differenza dimostrabile.
+- **Conclusione:** più conversazioni dello stesso tipo migliorano l'imitazione delle risposte, non l'instruction following; è quindi improbabile che una seconda epoca sugli stessi dati migliori IFEval. Limiti: dati e calcolo cambiano insieme; learning rate non ritarato; un solo seed per punto.
+
+**C. Regola anti-ripetizione (analisi separata, 6-grammi).** Previsioni confermate; i risultati principali restano in greedy.
+
+| Modello | Si ferma (greedy → regola) | Risposte a 512 token (cicli) | Lunghezza media | IFEval strict, regola − greedy |
+|---|---|---|---|---|
+| Base 50B | 0% → 0% | 471 → 245 (380 → 4) | 462 → 339 | −1,7 (−3,9 .. +0,6) |
+| SFT-risposte | 61,9% → 83,2% | 206 → 91 (179 → 2) | 324 → 266 | −0,6 (−2,4 .. +1,3) |
+| SFT-sintetici (1337) | 59,1% → 80,8% | 221 → 104 (174 → 0) | 334 → 277 | +0,2 (−2,0 .. +2,4) |
+| SFT-vincoli×4 (1339) | 61,4% → 83,9% | 209 → 87 (164 → 0) | 323 → 267 | −0,9 (−3,3 .. +1,5) |
+| SFT-sintetici (1339) | 59,3% → 82,1% | 220 → 97 (171 → 0) | 344 → 279 | +1,3 (−0,9 .. +3,5) |
+| 25% | 66,5% → 90,2% | 181 → 53 (154 → 0) | 320 → 252 | −2,8 (−4,8 .. −0,9) |
+| 50% | 63,2% → 86,5% | 199 → 73 (169 → 1) | 315 → 259 | −0,6 (−2,0 .. +0,9) |
+
+- I cicli dei modelli SFT spariscono e le risposte che si fermano da sole passano da circa il 60% a oltre l'80% (95–100% sui 38 prompt). IFEval non cambia in modo dimostrabile, tranne una piccola perdita per il modello al 25%; nelle categorie, la punteggiatura (*no_comma*) cala di circa 6–9 punti. La classifica tra modelli resta la stessa.
+- Il modello base perde i cicli ma **non si ferma comunque mai**: la capacità di chiudere la risposta viene dalla SFT, la regola elimina solo le ripetizioni. Le risposte SFT che arrivano ancora a 512 token sono quasi tutte lunghe ma non cicliche.
+
+- **Ore GPU di training di questa sessione:** 1,48 + 1,46 + 0,40 + 0,75 = **4,1 ore**; in più valutazioni, decodifica anti-ripetizione e preparazione dei dati. **Costo della sessione: circa 4,70 $** (12/12 circa 2,45 $, 13/12 circa 2,25 $), comprese le ore in cui la macchina è rimasta accesa ferma sul passo 12 in attesa della correzione.
+
+## Secondo seed per l'esperimento principale (pre-registrato il 14/12/2026, prima di eseguirlo)
+
+- **Perché:** la domanda principale (loss solo sulle risposte contro loss su tutti i token) ha un solo training per braccio: +1,1 punti, IC 95% da −1,5 a +3,7. Le repliche dell'esperimento 3 mostrano che lo stesso training con un altro seed sposta IFEval fino a 1,8 punti, quindi un solo seed non basta né per confermare né per escludere un effetto. `docs/PROTOCOL.md` suggerisce di ripetere il confronto finale con altri seed.
+- **Cosa cambia:** solo `--seed 1338`. Dati (verificati con i conteggi esatti: 423.699 conversazioni, 339.188.628 token), lr-scale 0,3, una epoca (5.589 aggiornamenti), valutazioni: tutto identico ai run del 02/12.
+- **Run:** `sft_assistant_s1338` (loss solo sulle risposte) e `sft_all_s1338` (loss su tutti i token), con `run_seed_exp1.sh`.
+- **Confronto principale:** SFT-risposte contro SFT-tutto, IFEval prompt-level strict, **media dei due seed** per ogni prompt, bootstrap appaiato sui prompt (10.000 campioni, seed 0; `ifeval_analysis.py --seeds`).
+- **Previsione** (quella originale della proposta): differenza sopra zero con IC 95% che non contiene lo zero.
+- **Previsioni secondarie:** SFT-tutto dimentica meno anche al seed 1338 (L2 più bassa di circa 0,1); loss di test entro 0,01 tra i due bracci; differenza tra seed della stessa ricetta entro circa 2 punti.
+- **Regola di decisione:** la media dei due seed diventa il risultato principale dell'esperimento 1, qualunque sia; nessun seed viene escluso. Se l'IC contiene lo zero, l'ipotesi principale resta non confermata, ora su due seed.
+- **Costo stimato:** circa 2,7 ore di training e 1,2 ore di valutazione (circa 0,90 $). Il credito residuo è circa 1,78 €: lo script fa prima i training e le valutazioni, poi i confronti.
+
 ## Domande per il docente
 
 1. Quante ore GPU abbiamo e qual è la scadenza?
@@ -495,13 +553,14 @@ Tre studi da eseguire nella stessa sessione con `run_final.sh`. Tutto quello che
 | valutazione-umana | 190 risposte alla cieca, 3 valutatori, T03–T08 votati due volte | — | — | 0 | ✅ SFT contro base +2,95/6; sintetici contro vincoli×4 −0,04 (nullo), istruzioni +0,24 | Report |
 | quasi-duplicati | Copertura con sequenze di 13 parole tra test e train, cornici escluse | — | — | 0 (Mac) | ✅ 44 conversazioni su 11.492 (0,38%) coperte al 50% o più | Report |
 | seed-1338 | Vincoli×4 e sintetici ripetuti con `--seed 1338`, tutto il resto identico | 1338 | 2 × 366M slot | circa 4 | ✅ Media dei seed: sintetici +2,5 punti (IC da +0,4 a +4,6), allenati +5,9 (IC da +2,2 a +9,7), controllo invariato; rumore tra seed 1,8 punti | Report |
-| seed-1339 | Vincoli×4 e sintetici con `--seed 1339`, tutto il resto identico | 1339 | 2 × 366M slot | — | ⏳ pre-registrato il 12/12 | Media dei tre seed |
-| quantità-25/50 | SFT-risposte su 25% e 50% del train (sottoinsiemi casuali annidati), una epoca ciascuno | 1337 | circa 92M e 183M slot | — | ⏳ pre-registrato il 12/12 | Curva della quantità |
-| anti-ripetizione | Greedy con divieto di ripetere 6-grammi nella risposta (`--no-repeat-ngram 6`), analisi separata | — | — | — | ⏳ pre-registrato il 12/12 | Analisi dei cicli |
+| seed-1339 | Vincoli×4 e sintetici con `--seed 1339`, tutto il resto identico | 1339 | 2 × 366M slot | 2,94 | ✅ Seed 1339: +3,7 (IC da +0,7 a +6,7). Media dei tre seed: +2,9 (IC da +1,2 a +4,6); allenati +5,9, controllo invariato | Report |
+| quantità-25/50 | SFT-risposte su 25% e 50% del train (sottoinsiemi casuali annidati), una epoca ciascuno | 1337 | 92M e 183M slot | 0,40 + 0,75 | ✅ Test 1,2545 / 1,1925 / 1,1341 (25/50/100%); L2 3,148 / 3,228 / 3,330; IFEval 0,111 / 0,111 / 0,131 (differenze non dimostrabili) | Report |
+| anti-ripetizione | Greedy con divieto di ripetere 6-grammi nella risposta (`--no-repeat-ngram 6`), analisi separata | — | — | circa 1 | ✅ Cicli SFT da circa 170 a 0–2 su 541; si ferma da circa 60% a oltre 80%; IFEval invariato (−2,8 solo al 25%); il base non si ferma comunque | Report |
+| seed-1338-esp1 | SFT-risposte e SFT-tutto con `--seed 1338`, tutto il resto identico | 1338 | 2 × 366M slot | — | ⏳ pre-registrato il 14/12 | Media dei due seed |
 
-### Costo totale (dalla pagina Billing di Vast.ai, letta il 12/12/2026)
+### Costo totale (dalla pagina Billing di Vast.ai, letta il 14/12/2026)
 
-- **Spesa totale: 8,50 $**, tutta per istanze GPU (RTX 3090, una alla volta). Serverless e volumi: 0,00 $. Il totale comprende anche le macchine perse o distrutte (la prima macchina in Taiwan con la rete non funzionante, le sessioni interrotte) e tutti i piloti.
+- **Spesa totale: 13,20 $**, tutta per istanze GPU (RTX 3090, una alla volta): 8,50 $ fino al 07/12 e 4,70 $ per gli studi finali del 12–13/12. Serverless e volumi: 0,00 $. Il totale comprende anche le macchine perse o distrutte (la prima macchina in Taiwan con la rete non funzionante, le sessioni interrotte) e tutti i piloti.
 - Spesa per giorno, letta dal grafico (valori approssimati al decimo di dollaro):
 
   | Giorno | Spesa | Attività principale |
@@ -512,8 +571,10 @@ Tre studi da eseguire nella stessa sessione con `run_final.sh`. Tutto quello che
   | 03/12 | circa 2,4 $ | SFT-vincoli×4 e valutazione (`run_improve.sh`) |
   | 04/12 | circa 0,8 $ | SFT-sintetici e risposte ai 38 prompt (`run_synth.sh`) |
   | 07/12 | circa 1,2 $ | replica con il seed 1338 (`run_seed.sh`) |
+  | 12/12 | circa 2,45 $ | studi finali: seed 1339, curva della quantità, anti-ripetizione (`run_final.sh`) |
+  | 13/12 | circa 2,25 $ | fine di `run_final.sh` dopo la correzione del passo 12, compresa l'attesa notturna |
 
-- Ore di training misurate dai log (`metrics.jsonl`, evento `complete`): 1,30 + 1,31 + 1,52 + 1,47 + 1,80 + 1,78 = **circa 9,2 ore** per i 6 run completi. Piloti, valutazioni, preparazione dei dati e tempi morti sono in più e sono compresi nella spesa.
+- Ore di training misurate dai log (`metrics.jsonl`, evento `complete`): 1,30 + 1,31 + 1,52 + 1,47 + 1,80 + 1,78 = circa 9,2 ore per i 6 run completi fino al 07/12, più 1,48 + 1,46 + 0,40 + 0,75 = 4,1 ore per gli studi finali: **circa 13,3 ore in tutto**. Piloti, valutazioni, preparazione dei dati e tempi morti sono in più e sono compresi nella spesa.
 - Il pretraining ereditato (50B token) è un budget separato del docente e non è incluso.
 - Lavoro su CPU senza costo (Mac): analisi degli errori, set di prompt, valutazione umana, quasi-duplicati, controllo dei dati, figure.
 

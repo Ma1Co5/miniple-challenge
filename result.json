@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "status": "final_results_team_names_pending",
+  "track": "E",
+  "run_name": "sft_synth (seeds 1337, 1338, 1339) vs sft_constraints4 (same seeds); control sft_assistant, ablation sft_all",
+  "hypothesis": "SFT with rule-built, program-verified synthetic examples of instruction types absent from Smol-SmolTalk improves IFEval prompt-level strict accuracy at equal compute, specifically on those instruction types (preregistered 04/12/2026; three-seed replication preregistered 07/12 and 12/12/2026).",
+  "code_revision_or_patch": "branch mio-esperimento of Ma1Co5/miniple-challenge (based on spindro/miniple-challenge v1.1.0, commit 9d61d15); results produced up to commit 1a23276",
+  "command": "python sft_train.py --data-dir data/sft_synth --out-dir runs/sft_synth --loss-on assistant --lr-scale 0.3 --upsample smol-contraints=4 --upsample synth-constraints=2 --total-updates 5589 --seed 1337",
+  "seed": [
+    1337,
+    1338,
+    1339
+  ],
+  "starting_condition": "supplied 50B checkpoint baselines/50b/final_l3_mix.pt, full fine-tuning",
+  "base_checkpoint_sha256": "957249a427b31e4237063cdc70d789551da6971c3da106a27a8c623d043a7898",
+  "inherited_training_tokens": 49999872000,
+  "parameters": {
+    "unique_total_during_training": 146496016,
+    "trainable": 146496016,
+    "active_per_token": 146496016,
+    "auxiliary": 0,
+    "deployed": 146496016
+  },
+  "data": {
+    "manifest": "data/sft_synth/metadata.json and data/sft_smoltalk/metadata.json (+ manifest.json)",
+    "tokenizer_sha256": "78025606dd6a505cd74f4b187866bf5540ee83239131aa2f1ddefdfd2e104272",
+    "validation_sha256": "cd9b0e5cbf20e45922905d249a1dfe397d66abe886aa622d2632eaeb604e81a8",
+    "sources_and_revisions": [
+      "HuggingFaceTB/smol-smoltalk @ f73fe857d519ff6ac5af2ea67c4d3834da7b8bcc (Apache-2.0): train 423,699 conversations / 339,188,628 tokens after cleaning; dev 11,246 and test 11,492 from its test split",
+      "10,000 synthetic conversations built by sft_synth.py from smol-magpie-ultra-short and openhermes-50k rows (no external model or data); train with synthetic: 433,699 conversations / 342,255,088 tokens",
+      "google/IFEval @ 966cd89545d6b6acfd7638bc708b98261ca58e84 (evaluation and contamination filter only)"
+    ],
+    "mixture_by_token_count": "per run in runs/NAME/run_config.json (mixture.seen_by_source); sft_synth seed 1337: smol-magpie-ultra-short 78.9%, synthetic 1.7%, smol-contraints (x4) about 3.9%, rest other SmolTalk subsets",
+    "nonpadding_token_exposures": "366,280,704 token positions per full-epoch run (5,589 x 65,536, including about 7.5% padding); upsampled repeats counted as exposures",
+    "replayed_tokens": "smol-contraints seen 69,915-70,137 times (17,593 unique); synthetic seen 19,869 times (9,999 unique)",
+    "auxiliary_prediction_events": 0,
+    "sft_unmasked_response_tokens": "276,560,899 per epoch of the original train split (answer-only mask: assistant text and <|assistant_end|>)"
+  },
+  "training": {
+    "effective_batch_tokens": 65536,
+    "context_length": 2048,
+    "optimizer_and_schedule": "MuonAdamW from pretrained weights; peak LR = pretraining peaks x 0.3 (AdamW 1.8e-4, Muon 2.4e-4); 3% linear warmup (168 updates) then linear decay; weight decay 0.1; betas 0.9/0.95; grad clip 1.0; 5,589 updates (1 epoch); micro-batch 16 x 2 accumulation",
+    "precision": "bf16 autocast, torch.compile, PyTorch 2.8.0+cu128",
+    "eval_grid_tokens": 36569088,
+    "all_attempts_gpu_hours": "13.3 h of SFT training over 10 runs (plus about 1 h of pilots and smoke test); evaluation and idle time not logged separately; total bill USD 13.20"
+  },
+  "evaluation": {
+    "final_ce": {
+      "test_answer_ce": {
+        "sft_synth_s1337": 1.1357,
+        "sft_synth_s1338": 1.1355,
+        "sft_synth_s1339": 1.1356,
+        "sft_assistant": 1.1341,
+        "base": 1.8879
+      },
+      "frozen_l2_ce": {
+        "sft_synth_s1337": 3.3279,
+        "sft_synth_s1338": 3.3278,
+        "sft_synth_s1339": 3.3318,
+        "sft_assistant": 3.3302,
+        "base": 2.7995
+      }
+    },
+    "target_ce": 3.0082439556717873,
+    "target_reached": "not applicable (track E has no CE target; preregistered predictions scored in REPORT.md)",
+    "preceding_evaluation": null,
+    "qualifying_evaluation": null,
+    "actual_evaluation_token_positions": [
+      0,
+      36569088,
+      73138176,
+      109707264,
+      146276352,
+      182845440,
+      219414528,
+      255983616,
+      292552704,
+      329121792,
+      365690880,
+      366280704
+    ],
+    "checkpoint_sha256": {
+      "sft_synth": "906b4f43585ae68931b19b0d82c73368b0077299f143a107ec4560c9d1207730",
+      "sft_synth_s1338": "4f416059769b799e949eda1b5632b86918d31a9c5b76d681c6374ea8b93457dd",
+      "sft_synth_s1339": "9a5679b78383dc2796cf55cef130ae7f3bceef84d54d75e05956b572882b344f",
+      "sft_constraints4": "93523e836340f2facf0693d31e65ac01b040561d945f3f943da1e48de379f791",
+      "sft_constraints4_s1338": "439b8a22d5e6c160bcb8c237bc5a66b3f3502be98458c09590927ea370ff51de",
+      "sft_constraints4_s1339": "465e73bd6b25227ff414e45a135325d9acc441b30c652dd28ca34fcd52ae2fd7",
+      "sft_assistant": "1da5baa3519eaa88ad4ecaa80e764617c4024e2950162d0fa19b61bf8ef2ad29",
+      "sft_all": "f745da1eb8c4d98b4e97949ca2db6c42548e28c2560ec8d93992dc93f5aeb5be",
+      "sft_frac25": "a7a85307dc4a6a2a2082a069aa5815d2024f893e13f88615392077eb34e9b06d",
+      "sft_frac50": "a9833492e49faa6db713a04f7c49c78249a7b7e1002b2233b81628bada273dc4"
+    },
+    "benchmark_outputs": [
+      "runs/eval/NAME/benchmarks.json",
+      "runs/eval/NAME/l2_validation.json"
+    ],
+    "task_specific_outputs": [
+      "IFEval prompt strict: synthetic 0.170 / 0.168 / 0.183 vs constraints x4 0.135 / 0.153 / 0.146 (seeds 1337/1338/1339); three-seed paired bootstrap +2.9 points, 95% CI +1.2 to +4.6; targeted instructions +5.9 (+2.8 to +9.2); control instructions -1.1 (-3.8 to +1.7): runs/eval/seeds3_comparison.json",
+      "Exp. 1 answer-only vs all-token: +1.1 (-1.5 to +3.7); Exp. 2 constraints x4 vs answer-only: +0.4 (-2.4 to +3.3): runs/eval/compare_*.json",
+      "Quantity curve 25/50/100%: test CE 1.2545/1.1925/1.1341, IFEval 0.111/0.111/0.131",
+      "No-repeat 6-gram decoding (separate analysis): runs/eval/norep6_*",
+      "Blind human grading of 38 preregistered prompts: base 0.22/6, SFT 3.07-3.21/6: runs/eval/grading_results.json",
+      "Per-model reports: runs/eval/NAME/report.json, ifeval_responses.jsonl, fixed_NAME/fixed_prompts.jsonl"
+    ],
+    "test_set_status": "internal test split evaluated once per final model; IFEval used for final evaluation of every model, but it also informed the design of experiments 2 and 3 (declared limitation); preregistered 38-prompt set untouched until generation"
+  },
+  "timing": {
+    "definition": "training wall-clock from summary.json (seconds field), excluding evaluation",
+    "process_to_target_seconds": null,
+    "training_start_to_target_seconds": null,
+    "compile_cache_policy": "torch.compile at every run start, cold cache on each rented machine",
+    "segments_and_interruptions": [
+      "no training run was interrupted; one evaluation script stopped at its last step (JSONL reader bug) and was resumed without retraining"
+    ],
+    "preprocessing_seconds": 158.7,
+    "peak_allocated_gib": 15.9,
+    "peak_reserved_gib": null
+  },
+  "environment": {
+    "gpu_model_and_uuid": "NVIDIA GeForce RTX 3090 24 GB (Vast.ai rentals, several machines; UUIDs not recorded)",
+    "gpu_power_clock_policy": "provider default",
+    "driver_cuda_pytorch": "CUDA 12.8, PyTorch 2.8.0+cu128, FlashAttention 2.8.3.post1, Liger 0.8.4 (scripts/install.sh)",
+    "package_versions_file": "requirements.txt, requirements-eval.txt (lm-eval pinned by the course)",
+    "cpu_ram_storage": "rented instances, at least 60 GB disk; analyses on a MacBook Air CPU",
+    "compile_and_thread_settings": "torch.compile on; KV-cache generation with CUDA graphs for greedy evaluation"
+  },
+  "correctness_checks": [
+    "48 unit tests of our code (masks, shift, packing, masked loss vs manual CE, gradient accumulation weighting, LR schedule, upsampling at equal compute, contamination filters, evaluation, no-repeat rule, synthetic-data checks): all passing",
+    "manual inspection of tokens and masks with the real tokenizer",
+    "base checkpoint SHA256 verified; base L2 2.799485 vs course reference 2.799718",
+    "every checkpoint hashed at training end and re-hashed after download",
+    "contamination: 16,355 train rows sharing a 13-gram with IFEval removed; synthetic data shares no 6-gram with IFEval or the 38 prompts",
+    "near-duplicates: 44 of 11,492 test conversations (0.38%); test CE without them changes by -0.0003; their CE is higher (about 1.47), no memorisation benefit"
+  ],
+  "limitations": [
+    "IFEval informed the choice of instruction types in experiments 2 and 3, so the synthetic gain is a coverage effect on known types",
+    "single seed for experiments 1 and 2 and for each point of the quantity curve; LR tuned once on a 21x shorter pilot and not re-tuned for the subsets",
+    "human grading on 38 prompts, mostly one grader per answer, graders were team members; 36 scores of one grader corrected by a rule",
+    "about 40% of IFEval answers loop under greedy decoding; the model invents facts it does not know"
+  ]
+}
