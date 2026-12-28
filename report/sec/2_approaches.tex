@@ -1,0 +1,60 @@
+\section{Evaluated Approaches}
+\label{sec:approaches}
+
+\begin{table*}[t]
+  \caption{All configurations (greedy decoding, 541 IFEval prompts). Values with several seeds are seed means. CE: cross-entropy (lower is better). L2: course validation loss on general text (higher means more forgetting). Stops: answers that end with \texttt{<|assistant\_end|>}. Human: blind score on the 38 preregistered prompts (0--6). $^*$The base model's strict score is an artefact of copying the prompt; counting a copy as a failure gives 3.7\%.}
+  \label{tab:main}
+  \centering
+  \small
+  \begin{tabular}{@{}lcccccccc@{}}
+    \toprule
+    Configuration & Seeds & SFT updates & Test answer CE & L2 CE & IFEval prompt strict & IFEval instr.\ strict & Stops & Human \\
+    \midrule
+    Base 50B (supplied)       & --  & 0     & 1.888 & 2.800 & 20.7\%$^*$ & 31.9\%$^*$ & 0\%   & 0.22 \\
+    SFT-answers (control)     & 2   & 5,589 & 1.134 & 3.331 & 12.5\% & 24.1\% & 60\% & 3.09 \\
+    SFT-all-tokens (Exp.~1)   & 2   & 5,589 & 1.139 & 3.232 & 12.6\% & 23.1\% & 57\% & 3.07 \\
+    SFT-constraints$\times$4 (Exp.~2) & 3 & 5,589 & 1.135 & 3.330 & 14.5\% & 26.3\% & 62\% & 3.21 \\
+    \textbf{SFT-synthetic (Exp.~3, final)} & 3 & 5,589 & 1.136 & 3.329 & \textbf{17.4\%} & \textbf{29.3\%} & 58\% & 3.17 \\
+    SFT-answers, 25\% of data & 1   & 1,398 & 1.255 & 3.148 & 11.1\% & 21.3\% & 67\% & -- \\
+    SFT-answers, 50\% of data & 1   & 2,794 & 1.193 & 3.228 & 11.1\% & 20.6\% & 63\% & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+
+\paragraph{Data}
+We used Smol-SmolTalk, the SFT mixture built for small models in SmolLM2~\cite{allal2025smollm2}, at a pinned revision.
+We kept 423,699 training conversations (339M tokens), after removing 16,355 rows that share a 13-gram with an IFEval prompt.
+The held-out split was divided into a \emph{dev} set (11,246 conversations), used for every decision, and an untouched \emph{test} set (11,492), used once per model~\cite{fds_l5}.
+Only 44 test conversations (0.38\%) are near-duplicates of training ones, and their loss is above average.
+
+\paragraph{Chat format and loss mask}
+Each turn is wrapped in special tokens of the frozen tokenizer: \texttt{<|user\_start|>}\dots\texttt{<|user\_end|>}, then \texttt{<|assistant\_start|>}\dots\texttt{<|assistant\_end|>}.
+The model learns who speaks and when to stop.
+The causal mask lets each position see only its prefix~\cite{fds_transformer}; the loss is next-token cross-entropy~\cite{fds_l5,fds_transformer} averaged over assistant tokens and the end token only.
+Unit tests check template, mask and target shift.
+
+\paragraph{Training}
+We fine-tuned all weights~\cite{fds_transfer} with a fresh MuonAdamW optimiser from the course code: Muon~\cite{jordan2024muon} for hidden matrices, AdamW~\cite{kingma2015adam,loshchilov2019adamw} for the rest.
+Learning rates are the pretraining ones scaled by 0.3, chosen on dev loss in a pilot over $\{0.03, 0.1, 0.3, 1.0\}$.
+Warmup covers 3\% of updates, then linear decay; every recipe uses 5,589 updates of 65,536 token positions (one epoch), so compute is equal.
+
+\paragraph{Evaluation}
+All models share the same template, greedy decoding~\cite{fds_transformer} and a limit of 512 new tokens.
+\begin{itemize}
+\item Primary metric: IFEval prompt-level strict accuracy, with the official checkers~\cite{zhou2023ifeval,gao2024harness}.
+\item Comparisons: paired bootstrap over the same 541 prompts (10,000 resamples, 95\% interval)~\cite{efron1993bootstrap}.
+\item Forgetting~\cite{kirkpatrick2017forgetting}: the course's L2 validation loss and four benchmarks~\cite{clark2018arc,zellers2019hellaswag,bisk2020piqa}.
+\item 38 new prompts, committed before any answer existed, graded blind to the model with a 0--2 rubric on instructions, content and form.
+\end{itemize}
+Every hypothesis and decision rule was written down before its run.
+
+\paragraph{Experiments (one change each)}
+\begin{enumerate}
+\item \textbf{Loss mask:} answer-only loss \vs loss on all tokens~\cite{shi2024loss}.
+\item \textbf{More constraint data:} SmolTalk's own constraint subset upsampled $\times4$ (0.8\%$\to$3.9\% of tokens).
+\item \textbf{Synthetic exercises:} 10,000 real SmolTalk answers rewritten by deterministic rules (lowercase, no commas, quotes, repeat the prompt, JSON, exact ending), each checked by a program.
+  Unlike~\cite{wang2023selfinstruct}, no external model is used. The six \emph{targeted} types are almost absent from SmolTalk; five other absent types were left out as a \emph{control}.
+\item \textbf{Quantity:} random 25\%, 50\% and 100\% of the conversations, testing quantity against quality~\cite{zhou2023lima}.
+\item \textbf{Decoding analysis:} greedy decoding that forbids repeating a 6-gram~\cite{paulus2018deep}, to test whether loops~\cite{holtzman2020curious} come from the data or from decoding.
+\end{enumerate}

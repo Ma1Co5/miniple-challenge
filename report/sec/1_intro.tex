@@ -1,0 +1,17 @@
+\section{Introduction}
+\label{sec:intro}
+
+The MiniPLE challenge studies 146.5M-parameter language models trained on one RTX~3090 through controlled experiments: one change, a matched control, a correctness check and an honest cost account~\cite{miniple_slides,miniple_repo}.
+Track~E asks whether \emph{supervised fine-tuning can make the pretrained 50B-token model follow instructions reliably}.
+We chose it over the pretraining tracks because it starts from the supplied checkpoint.
+One SFT epoch takes about 1.3~GPU-hours, against about 11 for one 3B-token pretraining run~\cite{miniple_slides}, so we could afford repeated seeds.
+
+A decoder-only transformer is trained only to predict the next token~\cite{vaswani2017attention,fds_transformer}.
+The base model therefore continues text rather than answering it.
+On IFEval~\cite{zhou2023ifeval} it copies the prompt in 418 of 541 answers and never emits an end-of-answer token (\cref{tab:main}).
+Our objectives were:
+\begin{enumerate*}[label=(\roman*)]
+\item a correct SFT pipeline with roles, loss masks and an end-of-turn token;
+\item an evaluation of instruction following, held-out answers and retention of base skills;
+\item preregistered experiments that identify \emph{which} change improves instruction following.
+\end{enumerate*}

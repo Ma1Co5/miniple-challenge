@@ -1,0 +1,10 @@
+\begin{abstract}
+\textbf{Track E: instruction tuning of the 50B-token base model.}
+We ask whether supervised fine-tuning (SFT) alone can make the 146.5M-parameter MiniPLE model follow instructions reliably.
+The base model copies the prompt in 418 of 541 IFEval answers and never ends an answer by itself.
+We built a masked SFT pipeline on Smol-SmolTalk and ran preregistered, equal-compute experiments with paired bootstrap tests and repeated seeds.
+SFT turns the model into an assistant: blind human scores rise from 0.22 to about 3.2 out of 6, and answers learn to stop.
+Neither the loss mask (answer-only \vs all tokens) nor more data of the same kind measurably improves IFEval.
+Ten thousand rule-built, program-verified exercises do: $+2.9$ points over three seeds, concentrated on the instruction types they teach.
+Reliability is not reached: the best model passes 17--18\% of IFEval prompts, loops under greedy decoding and invents facts.
+\end{abstract}

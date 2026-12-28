@@ -1,0 +1,60 @@
+\section{Results}
+\label{sec:results}
+
+\begin{table}[t]
+  \caption{Preregistered paired comparisons: difference in IFEval points with 95\% bootstrap interval. Rows marked $\dagger$ are instruction-level.}
+  \label{tab:comp}
+  \centering
+  \small
+  \begin{tabular}{@{}lrc@{}}
+    \toprule
+    Comparison & $\Delta$ & 95\% CI \\
+    \midrule
+    Exp.~1: answers $-$ all tokens (2 seeds)  & $-0.1$ & $[-2.0, +1.8]$ \\
+    Exp.~2: constraints$\times$4 $-$ answers  & $+0.4$ & $[-2.4, +3.3]$ \\
+    \quad format instructions$^\dagger$         & $+12.7$ & $[+5.1, +20.5]$ \\
+    \textbf{Exp.~3: synthetic $-$ constr.$\times$4 (3 seeds)} & $\mathbf{+2.9}$ & $[+1.2, +4.6]$ \\
+    \quad targeted types$^\dagger$ (230 instr.)  & $+5.9$ & $[+2.8, +9.2]$ \\
+    \quad control types$^\dagger$ (119 instr.)   & $-1.1$ & $[-3.8, +1.7]$ \\
+    Quantity: 25\% $-$ 100\%                  & $-2.0$ & $[-4.8, +0.7]$ \\
+    Quantity: 50\% $-$ 100\%                  & $-2.0$ & $[-4.6, +0.6]$ \\
+    Same recipe, other seed (largest)        & $+1.8$ & $[-0.7, +4.4]$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{What worked and what did not}
+SFT clearly changes behaviour.
+Blind human scores rise from 0.22 to 3.1--3.2 out of 6 (best SFT $-$ base: $+2.95$, CI $[+2.39, +3.50]$), and about 60\% of IFEval answers now stop by themselves.
+The cost is forgetting: L2 rises from 2.80 to 3.33, and the four benchmarks drop slightly (\eg ARC-Easy 0.584$\to$0.52).
+\cref{tab:comp} shows that the loss mask does not matter: the sign flips between seeds, and the only measurable effect is that all-token training forgets less (L2 3.23 \vs 3.33).
+Repeating SmolTalk's constraint data helps only the format instructions it already contains.
+Four times more conversations lower the test loss steadily (1.255$\to$1.134), but they do not measurably raise IFEval.
+More of the same data teaches the model to imitate SmolTalk, not to obey new constraints, in line with the view that quality beats quantity for alignment~\cite{zhou2023lima}.
+
+\paragraph{Final strategy}
+Our final model is \textbf{SFT-synthetic}: full fine-tuning with the answer-only mask on SmolTalk, the constraint subset $\times$4 and 10,000 verified exercises (1.7\% of tokens).
+It is the only recipe that beats its control: positive in all three seeds, with a mean gain above the seed noise of 1.8 points.
+The gain sits on the six taught types, while the five control types do not move.
+For example, ``all lowercase'' rises from 0\% to 15\% and ``whole reply in quotes'' from 7\% to 22\% at seed 1337.
+The fresh prompt set agrees: the human \emph{instructions} criterion rises by $+0.24$ (CI $[+0.03, +0.47]$), while the total score is unchanged.
+Rules needing exact copying or structure (repeat the prompt, JSON, exact ending) barely improve.
+
+\paragraph{Failures and limitations}
+About 40\% of greedy IFEval answers end in a repetition loop, although training answers are short (median 239 tokens).
+Blocking repeated 6-grams cuts loops from about 170 to 0--2 of 541 answers and raises self-stopping to over 80\%, with no change in IFEval.
+Loops are therefore a decoding effect~\cite{holtzman2020curious}, not the cause of missed instructions.
+The model also hallucinates: asked about the Lazio football team, it invents a ``Lazio Socratic'' team.
+We think the small capacity limits factual recall, but we did not test larger models.
+The targeted types were chosen after looking at IFEval errors, so the gain is coverage of specific types rather than general instruction following.
+Human grading has only 38 prompts, and the quantity runs have one seed.
+
+\paragraph{Answer to the track question}
+SFT alone reliably teaches the \emph{form} of an assistant: roles, answering instead of continuing, and stopping.
+Following specific instructions requires examples of those instruction types; neither the loss mask nor more of the same data supplies them.
+Reliability is not reached at this scale.
+
+\paragraph{Cost and reproducibility}
+We ran 12 SFT trainings in 16.3 GPU-hours on rented RTX~3090s, for USD~14.22 in total.
+The repository holds code, commands, tests, preregistrations, raw evaluations and checkpoint hashes.
+Code, the 38 prompts and the constraint sentences were written with the help of an AI assistant; all decisions and grades are ours.
