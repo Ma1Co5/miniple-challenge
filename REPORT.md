@@ -1,6 +1,6 @@
 # Can SFT make a 146M-parameter model follow instructions? Track E on the MiniPLE 50B checkpoint
 
-**Team:** [TEAM NAMES] · **Track:** E (instruction tuning / SFT) · **Code:** branch `mio-esperimento` of the course repository (fork `Ma1Co5/miniple-challenge`, based on `spindro/miniple-challenge` v1.1.0, commit `9d61d15`) · **Date:** December 2026
+**Team:** Triple M (Massimiliano Conti, Mattia Gomboli, Martina Pinfildi) · **Track:** E (instruction tuning / SFT) · **Code:** branch `mio-esperimento` of the course repository (fork `Ma1Co5/miniple-challenge`, based on `spindro/miniple-challenge` v1.1.0, commit `9d61d15`) · **Date:** December 2026
 
 All numbers in this report were measured by us, except where a value is explicitly labelled as supplied by the course (the base checkpoint and its reference L2 loss). The full lab notebook, with every preregistration written before the corresponding run, is `PROPOSAL.md` (in Italian); its Git history dates each step.
 

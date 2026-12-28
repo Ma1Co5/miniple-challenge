@@ -2,7 +2,7 @@
 
 > **Bozza, aggiornata al 03/12/2026** con i risultati dell'esperimento principale, l'analisi degli errori e l'esperimento successivo (più esempi con vincoli), pre-registrato e poi eseguito. Le parti **[DA COMPLETARE]** richiedono informazioni che ancora non abbiamo (nomi, budget del docente). Le scelte segnate con *(proposta)* sono ancora da confermare.
 
-- **Team / autori:** [DA COMPLETARE: nomi]
+- **Team / autori:** Triple M (Massimiliano Conti, Mattia Gomboli, Martina Pinfildi)
 
 - **Traccia principale:** E — instruction tuning del modello base da 50B token.
 

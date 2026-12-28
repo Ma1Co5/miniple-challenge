@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
-  "status": "final_results_team_names_pending",
+  "status": "final_results",
+  "team": "Triple M (Massimiliano Conti, Mattia Gomboli, Martina Pinfildi)",
   "track": "E",
   "run_name": "sft_synth (seeds 1337, 1338, 1339) vs sft_constraints4 (same seeds); control sft_assistant and ablation sft_all (seeds 1337, 1338)",
   "hypothesis": "SFT with rule-built, program-verified synthetic examples of instruction types absent from Smol-SmolTalk improves IFEval prompt-level strict accuracy at equal compute, specifically on those instruction types (preregistered 04/12/2026; three-seed replication preregistered 07/12 and 12/12/2026).",
