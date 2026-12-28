@@ -124,7 +124,7 @@ python ifeval_analysis.py --seeds runs/eval/sft_synth,runs/eval/sft_synth_s1338,
     --out runs/eval/seeds3_comparison.json
 python sft_eval.py --checkpoint runs/NAME/final.pt --out-dir runs/eval/norep6_NAME --data-dir data/sft_smoltalk \
     --no-test-loss --test-generations 0 --prompts-file eval/fixed_prompts.jsonl --no-repeat-ngram 6
-python make_figures.py --lang en        # figures/ (Italian copy: --lang it --out-dir figures/it)
+python make_figures.py                  # figures/*.png
 ```
 The scripts `run_all.sh`, `run_eval.sh`, `run_improve.sh`, `run_synth.sh`, `run_seed.sh`, `run_final.sh` and `run_seed_exp1.sh` run each stage end to end. They can be resumed (finished parts are skipped) and they verify data sizes before training.
 
@@ -143,6 +143,7 @@ python chat.py --checkpoint runs/sft_synth/final.pt --prompt "Write about the ci
 - **Manual inspection** of token ids and masks with the real tokenizer.
 - **Base checkpoint** verified by SHA256. Our base L2 loss is 2.799485, against the supplied course reference 2.799718.
 - **Every checkpoint** is hashed in its `summary.json`, and downloads were re-hashed before the GPU machines were destroyed.
+- **Comment clean-up after the runs:** comments and docstrings were shortened after all experiments. The code is otherwise unchanged (the Python syntax trees without docstrings are identical, and the figures are re-rendered pixel-identical); the `script_sha256` values stored in the data and run metadata refer to the code as it was when the runs were made (commit `d378f74`).
 - **One bug found and fixed after a run:** model answers can contain U+2028, which Python's `splitlines()` treats as a line break. Two readers of our JSONL files now split on `\n` only, and a regression test was added. No result changed; the failing step was re-run.
 
 ## Results
@@ -190,7 +191,7 @@ Notes:
 | Seed noise, synthetic: 1338 − 1337 / 1339 − 1337 | −0.2 / +1.3 | −3.1 .. +3.0 / −1.8 .. +4.4 |
 | Quantity: 25% − 100% / 50% − 100% | −2.0 / −2.0 | −4.8 .. +0.7 / −4.6 .. +0.6 |
 
-Figure 3 (`figures/fig3_confronti.png`) shows these comparisons; Figure 2 (`figures/fig2_ifeval_modelli.png`) shows every model's IFEval score with its interval.
+Figure 3 (`figures/fig3_comparisons.png`) shows these comparisons; Figure 2 (`figures/fig2_ifeval_by_model.png`) shows every model's IFEval score with its interval.
 
 ### Blind human grading (38 preregistered prompts, total 0–6)
 
@@ -204,10 +205,10 @@ Figure 3 (`figures/fig3_confronti.png`) shows these comparisons; Figure 2 (`figu
 
 - **Preregistered comparisons:** best SFT (SFT-synthetic, chosen on IFEval before grading) − base **+2.95** (CI +2.39 to +3.50); SFT-synthetic − SFT-constraints×4 **−0.04** (CI −0.51 to +0.45).
 - **Exploratory:** the *instructions* criterion is +0.24 (CI +0.03 to +0.47), in line with IFEval, while content and form are slightly lower.
-- **Graders and agreement:** three team members graded blind; 30 answers were graded twice. Agreement was 61% exact and 90% within one point.
+- **Graders and agreement:** one team member prepared the shuffled, anonymised sheets (and so knew the key); the other two graded blind to the model; 30 answers were graded twice. Agreement was 61% exact and 90% within one point.
 - **Disclosed correction:** one grader scored *instructions = 2* on answers whose constraint was objectively violated. Those 36 scores were set to 0 wherever the automatic strict check failed, following the rubric. Agreement before the correction was 37% exact.
 
-### Data quantity (Figure 5, `figures/fig5_quantita_dati.png`)
+### Data quantity (Figure 5, `figures/fig5_data_quantity.png`)
 
 | Data | Conversations | Updates | Dev CE | Test CE | L2 CE | IFEval strict | Stops |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -215,7 +216,7 @@ Figure 3 (`figures/fig3_confronti.png`) shows these comparisons; Figure 2 (`figu
 | 50% | 211,850 | 2,794 | 1.1972 | 1.1925 | 3.228 | 0.111 | 63.2% |
 | 100% | 423,699 | 5,589 | 1.1393 | 1.1341 | 3.330 | 0.131 | 61.9% |
 
-### No-repeat decoding analysis (Figure 6, `figures/fig6_anti_ripetizione.png`)
+### No-repeat decoding analysis (Figure 6, `figures/fig6_no_repeat.png`)
 
 | Model | Stops on its own (greedy → rule) | Answers at 512 tokens (of which loops) | IFEval strict, rule − greedy (95% CI) |
 |---|---|---|---|
@@ -313,7 +314,7 @@ On the 38 preregistered prompts, the share of SFT answers that stop rises to 95�
 - logs and tables: `run_*.log`, `tabella_*.txt`;
 - data manifests: `data/*/metadata.json`, `manifest.json`, `near_duplicates.json`.
 
-**Figures:** `figures/fig1_curve_training.png` (dev and L2 curves), `fig2_ifeval_modelli.png`, `fig3_confronti.png`, `fig4_loss_training.png` (training loss by objective), `fig5_quantita_dati.png`, `fig6_anti_ripetizione.png`; Italian copies in `figures/it/`.
+**Figures:** `figures/fig1_training_curves.png` (dev and L2 curves), `fig2_ifeval_by_model.png`, `fig3_comparisons.png`, `fig4_training_loss.png` (training loss by objective), `fig5_data_quantity.png`, `fig6_no_repeat.png`.
 
 **Checkpoints** (`runs/NAME/final.pt`, about 586 MB each; load with `sft_eval.load_model` or `chat.py --checkpoint`):
 

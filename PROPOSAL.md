@@ -47,7 +47,7 @@
   - Seed: 1337.
 
 - **Dati, tokenizer, split, mix, esposizioni ripetute:**
-  - **Fonte:** `HuggingFaceTB/smol-smoltalk`, revisione `f73fe857d519ff6ac5af2ea67c4d3834da7b8bcc` (anche in `revisione_dataset.txt`), licenza Apache-2.0.
+  - **Fonte:** `HuggingFaceTB/smol-smoltalk`, revisione `f73fe857d519ff6ac5af2ea67c4d3834da7b8bcc`, licenza Apache-2.0.
   - **Tokenizer:** quello congelato del progetto (SHA256 `78025606dd6a505cd74f4b187866bf5540ee83239131aa2f1ddefdfd2e104272`), con i token speciali chat già presenti (`<|user_start|>` … `<|assistant_end|>`, id 32760–32763). Il base model non li ha mai visti durante il pretraining: li impara nella SFT.
   - **Template:**
     ```

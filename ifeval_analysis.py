@@ -1,14 +1,9 @@
-"""Error analysis of IFEval responses saved by sft_eval.py.
+"""IFEval error analysis: prompt copying, per-category accuracy, repetition loops, seed-averaged bootstrap.
 
-Checks whether a model passes IFEval by copying the prompt (a base-model
-artifact), the per-category instruction accuracy, and how many replies that
-hit the token limit are repetition loops.
-
-  python ifeval_analysis.py runs/eval/base50b runs/eval/sft_assistant runs/eval/sft_all
-  python ifeval_analysis.py --compare runs/eval/sft_constraints4 runs/eval/sft_assistant
-  python ifeval_analysis.py --seeds runs/eval/sft_synth,runs/eval/sft_synth_s1338 \\
-      runs/eval/sft_constraints4,runs/eval/sft_constraints4_s1338
-"""
+    python ifeval_analysis.py runs/eval/base50b runs/eval/sft_assistant
+    python ifeval_analysis.py --compare runs/eval/sft_constraints4 runs/eval/sft_assistant
+    python ifeval_analysis.py --seeds runs/eval/sft_synth,runs/eval/sft_synth_s1338 \
+        runs/eval/sft_constraints4,runs/eval/sft_constraints4_s1338"""
 import argparse
 import collections
 import json
@@ -17,8 +12,8 @@ import re
 from pathlib import Path
 
 IFEVAL_REVISION = "966cd89545d6b6acfd7638bc708b98261ca58e84"
-# Preregistered groups for the synthetic-constraint experiment (PROPOSAL.md, 04/12/2026):
-# instruction types the synthetic data teaches, and types it does not touch (within-benchmark control).
+# Preregistered groups (PROPOSAL.md, 04/12/2026): types taught by the synthetic data
+# and untouched types used as a within-benchmark control.
 PREREG_TREATED = ("change_case:english_lowercase", "punctuation:no_comma", "startend:quotation",
                   "combination:repeat_prompt", "detectable_format:json_format", "startend:end_checker")
 PREREG_CONTROL = ("change_case:english_capital", "combination:two_responses", "language:response_language",
@@ -77,7 +72,6 @@ def analyze(run_dir, ids):
 
 
 def category_bootstrap(run_a, run_b, ids, samples=10000, seed=0):
-    """Paired bootstrap over prompts of instruction-level strict accuracy, overall and per category (A - B)."""
     rows = {}
     for name, run in (("a", run_a), ("b", run_b)):
         rows[name] = {r["key"]: r for r in map(json.loads, open(Path(run) / "ifeval_responses.jsonl"))}
@@ -112,11 +106,7 @@ def category_bootstrap(run_a, run_b, ids, samples=10000, seed=0):
 
 
 def seeds_bootstrap(runs_a, runs_b, ids, samples=10000, seed=0):
-    """Two recipes, several training seeds each: paired bootstrap over prompts of the seed-averaged scores.
-
-    For every prompt the score of a recipe is the mean over its seeds (prompt-level strict
-    accuracy), so each prompt is counted once; instruction groups are averaged the same way.
-    """
+    """Paired bootstrap over prompts of seed-averaged scores of two recipes."""
     def load(run):
         return {r["key"]: r for r in map(json.loads, open(Path(run) / "ifeval_responses.jsonl"))}
     a, b = [load(r) for r in runs_a], [load(r) for r in runs_b]
@@ -127,7 +117,7 @@ def seeds_bootstrap(runs_a, runs_b, ids, samples=10000, seed=0):
               "all_instructions": "all"}
     result = {"runs_a": [str(r) for r in runs_a], "runs_b": [str(r) for r in runs_b]}
     for name, members in groups.items():
-        rows = []  # per prompt: (score A, score B, weight)
+        rows = []
         for k in keys:
             if members is None:
                 sa = sum(x[k]["prompt_level_strict_acc"] for x in a) / len(a)

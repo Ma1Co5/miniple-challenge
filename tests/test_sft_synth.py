@@ -1,4 +1,4 @@
-"""CPU checks for sft_synth.py with a character-level fake tokenizer (no torch, no network)."""
+"""CPU checks for sft_synth.py with a character-level fake tokenizer."""
 import json
 import random
 import sys
@@ -64,7 +64,7 @@ class TransformTests(unittest.TestCase):
         for kinds in [(k,) for k in sft_synth.KINDS] + list(sft_synth.PAIRS):
             example = sft_synth.make_example("What is rain?", ANSWER, kinds, rng)
             self.assertIsNotNone(example, kinds)
-            self.assertEqual(len(example["checks"]), len(kinds))  # one strict check per constraint
+            self.assertEqual(len(example["checks"]), len(kinds))
             self.assertTrue(all(run_check(c, example["assistant"]) for c in example["checks"]))
             self.assertIn("What is rain?", example["user"])
 
@@ -73,13 +73,13 @@ class TransformTests(unittest.TestCase):
         self.assertEqual(sft_synth.remove_commas("a, b,c 1,000 x,\ny"), "a b c 1000 x\ny")
         rep = sft_synth.make_example("What is rain?", ANSWER, ("repeat_request",), rng)
         self.assertTrue(rep["assistant"].startswith("What is rain?\n\n"))
-        self.assertTrue(rep["user"].startswith("What is rain?\n\n"))  # instruction after the question
+        self.assertTrue(rep["user"].startswith("What is rain?\n\n"))
         js = sft_synth.make_example("What is rain?", ANSWER, ("json",), rng)
         self.assertEqual(list(json.loads(js["assistant"]).values()), [ANSWER])
         end = sft_synth.make_example("What is rain?", ANSWER, ("lowercase", "end_phrase"), rng)
         phrase = [c["text"] for c in end["checks"] if c["check"] == "ends_with"][0]
         self.assertEqual(phrase, phrase.lower())
-        self.assertIn(phrase, end["user"])  # the instruction shows the phrase exactly as required
+        self.assertIn(phrase, end["user"])
         with self.assertRaises(ValueError):
             sft_synth.make_example("q", ANSWER, ("json", "quoted"), rng)
         self.assertTrue(sft_synth.SYSTEM_LIKE.match("You are an AI assistant. Answer this."))
@@ -128,7 +128,7 @@ class BuildTests(unittest.TestCase):
             new_tokens, new_mask, new_offsets = sft_data.load_split(out, "train")
             n0 = len(offsets) - 1
             self.assertEqual(len(new_offsets) - 1, n0 + 12)
-            np.testing.assert_array_equal(new_tokens[:offsets[-1]], tokens)  # originals untouched, same order
+            np.testing.assert_array_equal(new_tokens[:offsets[-1]], tokens)
             self.assertEqual(json.loads((out / "train_sources.json").read_text())[n0:], [sft_synth.SOURCE] * 12)
             self.assertEqual(decode(list(new_tokens[new_offsets[n0]:new_offsets[n0 + 1]])), decode(examples[0]["ids"]))
             for name in ("dev_tokens.npy", "test_mask.npy", "test_conversations.jsonl"):
@@ -137,7 +137,7 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(meta["splits"]["train"]["by_source"][sft_synth.SOURCE], 12)
             self.assertEqual(meta["synthetic"]["conversations"], 12)
             self.assertEqual(len((out / "synthetic_examples.jsonl").read_text().splitlines()), 12)
-            with self.assertRaises(SystemExit):  # never overwrite
+            with self.assertRaises(SystemExit):
                 sft_synth.write_output(src, out, examples, {})
 
     def test_not_enough_base_conversations(self):

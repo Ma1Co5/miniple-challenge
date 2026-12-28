@@ -1,8 +1,4 @@
-"""CPU checks for sft_train.py with a tiny MiniPLE and synthetic chat data.
-
-Needs torch and numpy (no GPU, no network, no tokenizer package). Run with:
-    python -m unittest tests.test_sft_train -v
-"""
+"""CPU checks for sft_train.py with a tiny MiniPLE and synthetic chat data."""
 from dataclasses import asdict
 import contextlib
 import io
@@ -95,7 +91,6 @@ class PackingTests(unittest.TestCase):
                 tokens, masks = data.build(rows)
                 stored, stored_mask, offsets = sft_data.load_split(data_dir, "train")
                 used = sum(int(data.lengths[c]) for row in rows for c in row)
-                # padding is masked out
                 self.assertEqual(int((masks == 1).sum()), int(sum(
                     sft_data.target_mask(np.asarray(stored_mask[offsets[c]:offsets[c + 1]]), loss_on).sum()
                     for row in rows for c in row)))
@@ -127,8 +122,8 @@ class MixtureTests(unittest.TestCase):
         self.assertEqual(len(order), 15 + 4 * 5)
         self.assertTrue(all(counts[i] == 1 for i in range(15)))
         self.assertTrue(all(counts[i] == 4 for i in range(15, 20)))
-        self.assertNotEqual(order[:20], list(range(20)))  # copies are shuffled in
-        self.assertEqual(order, sft_train.epoch_order(20, sources, {"b": 4}, 7, 0))  # deterministic
+        self.assertNotEqual(order[:20], list(range(20)))
+        self.assertEqual(order, sft_train.epoch_order(20, sources, {"b": 4}, 7, 0))
         with self.assertRaises(ValueError):
             sft_train.epoch_order(20, sources, {"missing": 2}, 7, 0)
 
@@ -231,7 +226,7 @@ class EndToEndTests(unittest.TestCase):
             common = ["--micro-batch", "2", "--grad-accum", "2", "--epochs", "2"]
             a = self.run_main(root, "--out-dir", str(root / "a"), "--loss-on", "assistant", *common)
             b = self.run_main(root, "--out-dir", str(root / "b"), "--loss-on", "all", *common)
-            self.assertEqual(a["updates"], b["updates"])  # identical packing and schedule
+            self.assertEqual(a["updates"], b["updates"])
             self.assertEqual(a["before"]["evaluation"], b["before"]["evaluation"])
             ta = sum(json.loads(l).get("target_tokens", 0) for l in (root / "a" / "metrics.jsonl").read_text().splitlines()
                      if json.loads(l)["event"] == "train")

@@ -1,19 +1,10 @@
-"""Chat with a MiniPLE checkpoint in the terminal (demo for track E).
+"""Chat with a MiniPLE checkpoint in the terminal, with the same template and greedy decoding as sft_eval.py.
 
-Same chat template and greedy decoding as the evaluation (sft_eval.py), so what
-you see here is what IFEval and the preregistered prompts measured. Works on
-CUDA, Apple Silicon (mps) or plain CPU; on a laptop expect a few tokens per second.
+    python chat.py                                          # best model: runs/sft_synth/final.pt
+    python chat.py --checkpoint baselines/50b/final_l3_mix.pt   # base model
+    python chat.py --prompt "Write a haiku about rain, all in lowercase."
 
-    python chat.py                                   # best model: runs/sft_synth/final.pt
-    python chat.py --checkpoint runs/sft_assistant/final.pt
-    python chat.py --checkpoint baselines/50b/final_l3_mix.pt   # the base model, for comparison
-    python chat.py --prompt "Write a haiku about rain, all in lowercase."   # one question, then exit
-
-Inside the chat:  /reset  starts a new conversation,  /exit  (or Ctrl+D) quits,
-Ctrl+C while the model is writing stops that answer (useful when it loops).
-The model sees the whole conversation; long conversations are cut to the last
-2,048 tokens, the context the model was trained with.
-"""
+/reset starts a new conversation, /exit quits, Ctrl+C stops the current answer."""
 from __future__ import annotations
 
 import argparse
@@ -30,12 +21,11 @@ from sft_data import ChatTokens, load_tokenizer
 from sft_eval import STOP_NAMES, load_model
 from train import autocast_context, choose_device, choose_dtype
 
-# Harmless on Apple Silicon (fp16 autocast with fp32 norm weights): hide it during the demo.
+# Silence a harmless fp16/fp32 autocast warning on Apple Silicon.
 warnings.filterwarnings("ignore", message="Mismatch dtype between input and weight")
 
 
 def user_turn_ids(text_ids: Sequence[int], chat: ChatTokens, first: bool) -> list[int]:
-    """Template up to the point where the assistant starts writing (identical to training)."""
     start = [chat.bos] if first else []
     return [*start, chat.user_start, *text_ids, chat.user_end, chat.assistant_start]
 
@@ -43,7 +33,6 @@ def user_turn_ids(text_ids: Sequence[int], chat: ChatTokens, first: bool) -> lis
 @torch.inference_mode()
 def reply(model, context: list[int], stops: set[int], max_new_tokens: int, device, dtype,
           on_token=None) -> tuple[list[int], str]:
-    """Greedy decoding until a stop token (<|assistant_end|>, <|bos|>, <|user_start|>) or the budget."""
     ids, out = list(context), []
     window = model.cfg.max_seq_len
     for _ in range(max_new_tokens):
@@ -90,9 +79,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         context = context + user_turn_ids(text_ids, chat, first=not context)
         printed = [0]
 
-        def stream(out):  # print only the new characters, as they are produced
+        def stream(out):
             text = decode(out)
-            if text.endswith("\ufffd"):  # half of a multi-byte character: wait for the next token
+            if text.endswith("\ufffd"):  # partial multi-byte character: wait for the next token
                 return
             sys.stdout.write(text[printed[0]:])
             sys.stdout.flush()

@@ -1,9 +1,4 @@
-"""CPU checks for SFT data preparation: chat format, loss mask, splits, duplicates.
-
-No network, no GPU, no third-party package besides numpy: a tiny word-level
-tokenizer stands in for the real one. Run with:
-    python -m unittest tests.test_sft_data -v
-"""
+"""CPU checks for sft_data.py: chat format, loss mask, splits, duplicates."""
 import json
 from pathlib import Path
 import sys
@@ -26,8 +21,6 @@ SPECIAL_IDS = {"<|bos|>": 32759, "<|user_start|>": 32760, "<|user_end|>": 32761,
 
 
 class WordTokenizer:
-    """One id per lowercase word; special token strings map to their real ids."""
-
     def __init__(self):
         self.vocab = dict(SPECIAL_IDS)
         self.inverse = {v: k for k, v in SPECIAL_IDS.items()}
@@ -37,7 +30,7 @@ class WordTokenizer:
 
     def _id(self, word):
         if word not in self.vocab:
-            self.vocab[word] = len(self.inverse) + 1  # small ids, never special
+            self.vocab[word] = len(self.inverse) + 1
             self.inverse[self.vocab[word]] = word
         return self.vocab[word]
 

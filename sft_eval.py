@@ -1,37 +1,8 @@
-"""Evaluate a MiniPLE checkpoint as a chat model (track E).
+"""Evaluate a checkpoint as a chat model: test answer loss, IFEval, stopping behaviour, fixed prompts.
 
-One run evaluates one checkpoint with a fixed chat template and greedy decoding,
-so the base model and every SFT model are measured the same way:
-
-  1. test answer loss: cross-entropy on the assistant tokens of the untouched
-     test split prepared by sft_data.py (same masked loss as sft_train.py),
-     overall and for each source subset of the dataset;
-  2. IFEval: 541 prompts, answers generated in chat format, scored with the
-     official instruction checkers shipped with lm-evaluation-harness
-     (prompt-level and instruction-level, strict and loose);
-  3. stopping behaviour: how often the answer ends with <|assistant_end|>
-     and how long answers are (IFEval and a sample of test prompts);
-  4. optional fixed prompts (--prompts-file) saved for qualitative grading.
-
-Separate decoding analysis (never the main result): --no-repeat-ngram N keeps greedy
-decoding but forbids any N-gram already written in the same reply (stop tokens are
-always allowed). Its outputs go to their own folders and are compared with the
-plain greedy run of the same checkpoint.
-
-Outputs in --out-dir: report.json, ifeval_responses.jsonl,
-test_generations.jsonl and fixed_prompts.jsonl (when used).
-
-Compare two evaluated runs with a paired bootstrap on IFEval prompts:
-    python sft_eval.py --compare runs/eval/sft_assistant runs/eval/sft_all
-
-Examples:
-    # quick check on a laptop CPU: 5 IFEval prompts, short answers, small test sample
-    python sft_eval.py --checkpoint runs/sft_assistant/final.pt --out-dir runs/eval_try \\
-        --device cpu --ifeval-limit 5 --test-generations 3 --test-loss-conversations 50 --max-new-tokens 64
-
-    # full evaluation on the RTX 3090
     python sft_eval.py --checkpoint runs/sft_assistant/final.pt --out-dir runs/eval/sft_assistant
-"""
+    python sft_eval.py --compare runs/eval/sft_assistant runs/eval/sft_all     # paired bootstrap
+    python sft_eval.py ... --no-repeat-ngram 6                                 # separate decoding analysis"""
 from __future__ import annotations
 
 import argparse
@@ -57,15 +28,11 @@ IFEVAL_REPO = "google/IFEval"
 STOP_NAMES = ("assistant_end", "bos", "user_start")  # any of these ends an answer
 
 
-# --------------------------------------------------------------------------- generation
-
 def chat_prompt_ids(text_ids: Sequence[int], chat: dict) -> list[int]:
-    """The training template up to the point where the assistant starts writing."""
     return [chat["bos"], chat["user_start"], *text_ids, chat["user_end"], chat["assistant_start"]]
 
 
 def split_reply(tokens: Sequence[int], stop_ids: dict) -> tuple[list[int], str]:
-    """Cut generated tokens at the first stop token; reason is its name or 'max_tokens'."""
     by_id = {token: name for name, token in stop_ids.items()}
     for index, token in enumerate(tokens):
         if token in by_id:
@@ -74,12 +41,7 @@ def split_reply(tokens: Sequence[int], stop_ids: dict) -> tuple[list[int], str]:
 
 
 class NGramBlocker:
-    """No-repeat n-gram rule for greedy decoding (optional analysis, off by default).
-
-    It forbids the token that would complete an n-gram already written earlier in the
-    same reply. Only the reply is looked at, never the prompt, so copying the request
-    stays possible; stop tokens are never forbidden, so the model can always end.
-    """
+    """Forbids the token that would complete an n-gram already in the reply; stop tokens are always allowed."""
 
     def __init__(self, n: int, never_ban: Sequence[int] = ()):
         if n < 2:
@@ -101,7 +63,6 @@ class NGramBlocker:
         return sorted(self.next_after.get(prefix, set()) - self.never_ban)
 
     def pick(self, logits: torch.Tensor) -> int:
-        """Greedy choice over a 1-D logits vector after removing the banned tokens."""
         banned = self.banned()
         if banned:
             logits = logits.clone()
@@ -110,11 +71,6 @@ class NGramBlocker:
 
 
 class ChatGenerator:
-    """Greedy chat replies. backend 'kv': CUDA KV cache (fast); 'simple': no cache (any device).
-
-    no_repeat_ngram > 0 applies NGramBlocker at every step (default 0: plain greedy).
-    """
-
     def __init__(self, model: MiniPLE, chat: dict, *, backend: str, device: torch.device,
                  dtype: torch.dtype, max_new_tokens: int, compile_decode: bool = True,
                  no_repeat_ngram: int = 0):
@@ -157,13 +113,12 @@ class ChatGenerator:
 
     @torch.inference_mode()
     def _kv_blocked(self, prompt: list[int], budget: int) -> list[int]:
-        """KV-cache decoding one token at a time, with the no-repeat rule applied on the host."""
         kv, blocker = self.kv, self._blocker()
         stops = set(self.stop_ids.values())
         kv.prepare()
         kv.lengths.zero_()
         x = torch.tensor([prompt], device=self.device, dtype=torch.long)
-        for offset in range(0, x.shape[1], kv.prefill_chunk_size):  # same prefill as KVGenerator.generate
+        for offset in range(0, x.shape[1], kv.prefill_chunk_size):
             chunk = x[:, offset:offset + kv.prefill_chunk_size].contiguous()
             forward = kv.decode if chunk.shape[1] == kv.prefill_chunk_size else self.model.forward_cached
             logits = forward(chunk, kv.cache, kv.lengths)
@@ -192,10 +147,7 @@ class ChatGenerator:
         return split_reply(tokens, self.stop_ids)
 
 
-# --------------------------------------------------------------------------- IFEval
-
 def load_ifeval(path: Optional[Path], revision: Optional[str]) -> tuple[list[dict], dict]:
-    """IFEval documents (key, prompt, instruction_id_list, kwargs) and their provenance."""
     if path is not None:
         docs = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
         return docs, {"source": str(path), "sha256": sha256_file(Path(path))}
@@ -207,7 +159,6 @@ def load_ifeval(path: Optional[Path], revision: Optional[str]) -> tuple[list[dic
 
 
 def score_ifeval_doc(doc: dict, response: str) -> dict:
-    """Official IFEval checkers from lm-evaluation-harness (pinned in requirements-eval.txt)."""
     try:
         from lm_eval.tasks.ifeval import utils as ifeval_utils
     except ImportError as error:
@@ -217,7 +168,7 @@ def score_ifeval_doc(doc: dict, response: str) -> dict:
 
 
 def aggregate_ifeval(rows: Sequence[dict]) -> dict:
-    """Prompt-level and instruction-level accuracies, reported separately."""
+    """Prompt-level and instruction-level accuracies, strict and loose."""
     if not rows:
         return {}
     flat = lambda key: [bool(v) for row in rows for v in row[key]]
@@ -243,11 +194,9 @@ def stop_stats(rows: Sequence[dict]) -> dict:
             "median_reply_tokens": statistics.median(lengths), "max_reply_tokens": max(lengths)}
 
 
-# --------------------------------------------------------------------------- comparison
-
 def paired_bootstrap(a: Sequence[float], b: Sequence[float], *, samples: int = 10000,
                      seed: int = 0) -> dict:
-    """Mean difference a-b over paired items with a 95% percentile bootstrap interval."""
+    """Mean difference a - b over paired items with a 95% percentile bootstrap interval."""
     if len(a) != len(b) or not a:
         raise ValueError("paired samples must have the same nonzero length")
     rng = random.Random(seed)
@@ -276,8 +225,6 @@ def compare_runs(dir_a: Path, dir_b: Path) -> dict:
                                           [float(b[k][metric]) for k in keys])
     return result
 
-
-# --------------------------------------------------------------------------- main
 
 def load_model(checkpoint: Path, device: torch.device) -> tuple[MiniPLE, dict]:
     state = torch.load(checkpoint, map_location="cpu", weights_only=False)
@@ -396,7 +343,7 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
         report["test_loss"] = {**evaluate_masked(model, test, test.plan(), args.batch_rows, device, dtype),
                                "conversations": test.count}
         print(f"test answer loss {report['test_loss']['loss']:.4f} on {test.count:,} conversations", flush=True)
-        if (args.data_dir / "test_sources.json").exists():  # where a data-mixture change helps or hurts
+        if (args.data_dir / "test_sources.json").exists():
             sources = load_sources(args.data_dir, "test", test.count)
             by_source = {}
             for name in sorted(set(sources)):

@@ -1,5 +1,9 @@
 # MiniPLE: small language models, measurable improvements
 
+> **Track E submission, team Triple M** (Massimiliano Conti, Mattia Gomboli, Martina Pinfildi).
+> Report: [`report/MiniPLE_TrackE_report_TripleM.pdf`](report/MiniPLE_TrackE_report_TripleM.pdf) (2 pages); full lab report with every command and checkpoint hash: [`REPORT.md`](REPORT.md); preregistrations: [`PROPOSAL.md`](PROPOSAL.md); slides: [`presentation/MiniPLE_TrackE_presentation.pptx`](presentation/MiniPLE_TrackE_presentation.pptx).
+> Our code: `sft_data.py`, `sft_train.py`, `sft_synth.py`, `sft_eval.py`, `fixed_prompts.py`, `chat.py`, the analysis scripts and `run_*.sh`; tests in `tests/test_sft_*.py`, `tests/test_fixed_prompts.py`, `tests/test_near_duplicates.py`.
+
 Build and test an improvement to a **146,496,016-parameter language model** on **one NVIDIA RTX 3090 (24 GB)**. Choose one main track, state a hypothesis, run controlled experiments, and explain what the evidence supports. A well-explained negative result is a valid research outcome.
 
 **3B and 50B refer to training tokens, not model parameters.** Both supplied checkpoints have the same 146.5M-parameter architecture. The default command trains a new model from random initialization for approximately 3B tokens. It does not load either supplied checkpoint.

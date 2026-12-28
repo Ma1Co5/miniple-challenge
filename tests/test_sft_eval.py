@@ -1,7 +1,4 @@
-"""CPU checks for sft_eval.py (no GPU, no network, no lm-eval needed).
-
-Run with:  python -m unittest tests.test_sft_eval -v
-"""
+"""CPU checks for sft_eval.py (no GPU, network or lm-eval)."""
 import contextlib
 import importlib.util
 import io
@@ -79,8 +76,6 @@ class PureFunctionTests(unittest.TestCase):
 
 
 class NoRepeatTests(unittest.TestCase):
-    """The optional no-repeat n-gram decoding rule (--no-repeat-ngram)."""
-
     def test_blocker_bans_only_the_token_that_completes_a_seen_ngram(self):
         blocker = sft_eval.NGramBlocker(3, never_ban=[99])
         for token in [1, 2, 3, 4, 1, 2]:
@@ -117,7 +112,7 @@ class NoRepeatTests(unittest.TestCase):
         trigrams = [tuple(blocked[i:i + 3]) for i in range(len(blocked) - 2)]
         self.assertEqual(len(trigrams), len(set(trigrams)))
         plain = reply(0)
-        with torch.inference_mode():  # off = the original argmax loop
+        with torch.inference_mode():
             ids, manual = list(prompt), []
             for _ in range(60):
                 logits = torch.nn.functional.linear(model._decoder(torch.tensor([ids]))[:, -1],
@@ -167,7 +162,7 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual(report["ifeval"]["prompt_level_strict_acc"], 1.0)
             self.assertEqual(report["test_loss"]["conversations"], 6)
             self.assertGreater(report["test_loss"]["loss"], 0)
-            only_source = report["test_loss"]["by_source"]["fixture"]  # one source: same as the overall loss
+            only_source = report["test_loss"]["by_source"]["fixture"]
             self.assertEqual(only_source["conversations"], 6)
             self.assertAlmostEqual(only_source["loss"], report["test_loss"]["loss"], places=4)
             self.assertEqual(report["test_generations"]["n"], 2)
@@ -178,7 +173,7 @@ class EndToEndTests(unittest.TestCase):
             fixed = [json.loads(l) for l in (root / "eval" / "fixed_prompts.jsonl").read_text().splitlines()]
             self.assertEqual(fixed[0]["id"], "p1")
             self.assertTrue((root / "eval" / "report.json").exists())
-            with self.assertRaises(SystemExit):  # never overwrite an evaluation
+            with self.assertRaises(SystemExit):
                 with contextlib.redirect_stdout(io.StringIO()):
                     sft_eval.main(["--checkpoint", str(root / "base.pt"), "--out-dir", str(root / "eval"),
                                    "--data-dir", str(data_dir), "--device", "cpu"])

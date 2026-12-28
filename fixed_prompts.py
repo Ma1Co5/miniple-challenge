@@ -1,24 +1,9 @@
 """Preregistered prompt set (eval/fixed_prompts.jsonl): automatic checks and blind human grading.
 
-The prompts and the rubric (eval/RUBRIC.md) are frozen in Git before any answer
-is generated. Answers come from sft_eval.py with the same template and greedy
-decoding as IFEval:
-
-    python sft_eval.py --checkpoint runs/sft_assistant/final.pt --out-dir runs/eval/fixed_sft_assistant \\
-        --no-ifeval --no-test-loss --test-generations 0 --prompts-file eval/fixed_prompts.jsonl
-
-Then:
-
-    # 1. automatic strict checks for the prompts that have "checks"
-    python fixed_prompts.py check runs/eval/fixed_base50b runs/eval/fixed_sft_assistant ...
-
-    # 2. blind grading sheet: answers shuffled per prompt, model names replaced by letters
+    python fixed_prompts.py check runs/eval/fixed_base50b runs/eval/fixed_sft_assistant
     python fixed_prompts.py sheet runs/eval/fixed_* --out runs/eval/grading.csv --key runs/eval/grading_key.json
-
-    # 3. after the graders filled the three score columns (0/1/2): unblind and compare
-    python fixed_prompts.py score runs/eval/grading.csv --key runs/eval/grading_key.json \\
-        --compare fixed_sft_constraints4 fixed_base50b
-"""
+    python fixed_prompts.py score runs/eval/grading.csv --key runs/eval/grading_key.json \
+        --compare fixed_sft_constraints4 fixed_base50b"""
 from __future__ import annotations
 
 import argparse
@@ -47,7 +32,7 @@ def _strip_fences(text: str) -> str:
 def detect_language(text: str) -> Optional[str]:
     try:
         from langdetect import DetectorFactory, detect
-    except ImportError:  # optional dependency, installed with the IFEval requirements
+    except ImportError:  # optional dependency
         return None
     DetectorFactory.seed = 0
     try:
@@ -57,7 +42,7 @@ def detect_language(text: str) -> Optional[str]:
 
 
 def run_check(check: dict, response: str) -> Optional[bool]:
-    """Strict check of one constraint; None when it cannot be decided (missing optional library)."""
+    """Strict check of one constraint; None when it cannot be decided."""
     kind, text = check["check"], response.strip()
     letters = [c for c in text if c.isalpha()]
     if kind == "lowercase":
@@ -112,7 +97,7 @@ def load_prompts(path: Path) -> list[dict]:
         if item["group"] not in GROUPS:
             raise ValueError(f"{item['id']}: unknown group {item['group']!r}")
         for check in item.get("checks", []):
-            run_check(check, "x")  # rejects unknown check names early
+            run_check(check, "x")
     return items
 
 
@@ -147,7 +132,7 @@ def check_run(run_dir: Path) -> dict:
 
 
 def write_sheet(run_dirs: Sequence[Path], out: Path, key_path: Path, seed: int = 0) -> int:
-    """CSV with one row per (prompt, answer); model names hidden behind shuffled letters."""
+    """Blind grading sheet: answers shuffled per prompt, models hidden behind letters."""
     runs = {Path(d).name: load_answers(d) for d in run_dirs}
     ids = sorted(next(iter(runs.values())))
     if any(sorted(a) != ids for a in runs.values()):
@@ -178,7 +163,6 @@ def write_sheet(run_dirs: Sequence[Path], out: Path, key_path: Path, seed: int =
 
 
 def read_grades(sheet: Path, key_path: Path) -> dict[str, dict[str, dict[str, int]]]:
-    """{run: {prompt_id: {criterion: score}}}; every row must have three scores in {0, 1, 2}."""
     key = json.loads(Path(key_path).read_text())["items"]
     grades: dict[str, dict[str, dict[str, int]]] = {}
     seen = set()

@@ -1,41 +1,10 @@
-"""Prepare Smol-SmolTalk conversations for supervised fine-tuning (track E).
+"""Prepare Smol-SmolTalk for SFT: clean, serialize in the chat format, mask, split and filter.
 
-What this script does, in order:
-  1. Downloads HuggingFaceTB/smol-smoltalk at a pinned revision.
-  2. Cleans each conversation: system prompt policy, alternating user/assistant
-     turns, no empty messages, no literal special-token text.
-  3. Serializes it in the nanochat chat format of the frozen tokenizer:
+Mask convention: mask[i] == 1 means ids[i] is a training target (answers and <|assistant_end|>).
+Training pairs are x = ids[:-1], y = ids[1:], y_mask = mask[1:].
 
-       <|bos|><|user_start|> user text <|user_end|><|assistant_start|> answer <|assistant_end|> ...
-
-  4. Builds the loss mask: 1 only on assistant answer tokens and on
-     <|assistant_end|> (the model must learn to stop), 0 everywhere else.
-  5. Splits by conversation: the dataset's own test split becomes our dev and
-     test sets; exact duplicates (after text normalization) of any dev/test
-     conversation or first prompt are removed from train.
-  6. Optionally removes conversations that overlap evaluation prompts
-     (for example IFEval) by 13-word n-grams.
-  7. Saves token ids, masks and offsets as .npy files plus metadata.json.
-
-Mask convention used everywhere in this project:
-    mask[i] == 1  means  ids[i] is a training target, predicted from ids[:i].
-    Training pairs are  x = ids[:-1],  y = ids[1:],  y_mask = mask[1:].
-
-The prepared data always stores the assistant-only mask. The "all tokens"
-ablation is derived at training time with target_mask(mask, "all"), so both
-experimental arms read exactly the same conversations.
-
-Examples:
-    # quick test on a few thousand rows (fine on a laptop)
-    python sft_data.py --out-dir data/sft_test --max-source-rows 5000 --inspect 2
-
-    # full preparation, pinned revision, IFEval prompts excluded
-    python sft_data.py --out-dir data/sft_smoltalk --revision <sha> \\
-        --exclude-prompts eval/ifeval_prompts.jsonl
-
-    # look at saved conversations, token by token
-    python sft_data.py --inspect-only --out-dir data/sft_smoltalk --split train --inspect 3
-"""
+    python sft_data.py --out-dir data/sft_smoltalk --revision <sha> --exclude-prompts eval/ifeval_prompts.jsonl
+    python sft_data.py --inspect-only --out-dir data/sft_smoltalk --split train --inspect 3"""
 from __future__ import annotations
 
 import argparse
@@ -74,8 +43,6 @@ Encoder = Callable[[Sequence[str]], list[list[int]]]
 
 
 class SkipConversation(Exception):
-    """A conversation that cannot be used; `reason` is counted in metadata."""
-
     def __init__(self, reason: str):
         super().__init__(reason)
         self.reason = reason
@@ -104,18 +71,8 @@ class ChatTokens:
         return {self.bos, self.user_start, self.user_end, self.assistant_start, self.assistant_end}
 
 
-# --------------------------------------------------------------------------- cleaning
-
 def normalize_messages(messages: Iterable[dict], system_policy: str = "merge") -> tuple[list[dict], str]:
-    """Return (turns, first_user_text) or raise SkipConversation.
-
-    turns alternate user/assistant, start with user and end with assistant.
-    system_policy: merge = prepend system text to the first user message;
-                   drop  = discard system text;
-                   skip  = discard the whole conversation if it has a system prompt.
-    first_user_text is the original first user message (before any merge),
-    used for duplicate detection.
-    """
+    """Return (turns, first_user_text) or raise SkipConversation; system_policy is merge, drop or skip."""
     if system_policy not in {"merge", "drop", "skip"}:
         raise ValueError("system_policy must be merge, drop or skip")
     msgs = list(messages)
@@ -155,15 +112,8 @@ def normalize_messages(messages: Iterable[dict], system_policy: str = "merge") -
     return turns, first_user_text
 
 
-# --------------------------------------------------------------------------- serialization
-
 def serialize(turns: Sequence[dict], encode: Encoder, chat: ChatTokens) -> tuple[list[int], list[int]]:
-    """Token ids and assistant-only target mask for one cleaned conversation.
-
-    The mask is 1 on the answer tokens and on <|assistant_end|>, and 0 on
-    <|bos|>, every user token, <|user_start|>, <|user_end|> and
-    <|assistant_start|> (at inference we write <|assistant_start|> ourselves).
-    """
+    """Token ids and target mask: 1 on answer tokens and <|assistant_end|>, 0 elsewhere."""
     encoded = encode([turn["content"] for turn in turns])
     specials = chat.as_set()
     ids, mask = [chat.bos], [0]
@@ -180,8 +130,7 @@ def serialize(turns: Sequence[dict], encode: Encoder, chat: ChatTokens) -> tuple
 
 
 def target_mask(mask: np.ndarray, loss_on: str = "assistant") -> np.ndarray:
-    """Mask actually used for training. "all" trains on every token except the
-    first <|bos|> (nothing predicts it); "assistant" returns the stored mask."""
+    """"assistant": the stored mask; "all": every token except the first <|bos|>."""
     if loss_on == "assistant":
         return mask
     if loss_on == "all":
@@ -192,16 +141,13 @@ def target_mask(mask: np.ndarray, loss_on: str = "assistant") -> np.ndarray:
 
 
 def shift_for_training(ids: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Inputs, next-token targets and target mask: x = ids[:-1], y = ids[1:], m = mask[1:]."""
+    """x = ids[:-1], y = ids[1:], m = mask[1:]."""
     if len(ids) != len(mask) or len(ids) < 2:
         raise ValueError("ids and mask must have the same length >= 2")
     return ids[:-1], ids[1:], mask[1:]
 
 
-# --------------------------------------------------------------------------- duplicates and contamination
-
 def normalize_text(text: str) -> str:
-    """Lowercase words only: robust to spacing, punctuation and case changes."""
     return " ".join(re.findall(r"\w+", text.lower()))
 
 
@@ -218,10 +164,7 @@ def prompt_key(first_user_text: str) -> str:
 
 
 class ContaminationFilter:
-    """Flags text sharing an n-word sequence with any excluded evaluation prompt.
-
-    Prompts shorter than n words are matched by normalized substring instead.
-    """
+    """Flags text sharing an n-word sequence with an excluded evaluation prompt."""
 
     def __init__(self, prompts: Iterable[str], n: int = 13):
         if n < 1:
@@ -252,7 +195,6 @@ class ContaminationFilter:
 
 
 def load_excluded_prompts(paths: Sequence[Path]) -> list[str]:
-    """Read prompts from JSONL files (field "prompt" or "text") or plain text (one per line)."""
     prompts = []
     for path in paths:
         for line_number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
@@ -270,8 +212,6 @@ def load_excluded_prompts(paths: Sequence[Path]) -> list[str]:
     return prompts
 
 
-# --------------------------------------------------------------------------- processing
-
 @dataclass
 class Example:
     ids: np.ndarray
@@ -282,8 +222,6 @@ class Example:
 
 
 class SplitBuilder:
-    """Cleans, filters, deduplicates and tokenizes the rows of one split."""
-
     def __init__(self, name: str, encode: Encoder, chat: ChatTokens, *, system_policy: str,
                  max_tokens: int, contamination: Optional[ContaminationFilter],
                  blocked_conversations: set[str], blocked_prompts: set[str]):
@@ -324,7 +262,6 @@ class SplitBuilder:
             self.seen_conversations.add(conv_key)
             pending.append((turns, p_key, str(row.get("source", "unknown"))))
 
-        # Tokenize every message of the batch in one call (much faster).
         texts = [turn["content"] for turns, _, _ in pending for turn in turns]
         encoded = iter(self.encode(texts)) if texts else iter(())
         for turns, p_key, source in pending:
@@ -368,7 +305,6 @@ def save_split(out_dir: Path, name: str, examples: Sequence[Example], *, keep_te
 
 
 def load_split(out_dir: Path, name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(tokens, mask, offsets): conversation i is tokens[offsets[i]:offsets[i+1]]."""
     tokens = np.load(Path(out_dir) / f"{name}_tokens.npy", mmap_mode="r")
     mask = np.load(Path(out_dir) / f"{name}_mask.npy", mmap_mode="r")
     offsets = np.load(Path(out_dir) / f"{name}_offsets.npy")
@@ -378,7 +314,6 @@ def load_split(out_dir: Path, name: str) -> tuple[np.ndarray, np.ndarray, np.nda
 
 
 def render(ids: Sequence[int], mask: Sequence[int], decode: Callable[[list[int]], str]) -> str:
-    """Readable view: groups of consecutive tokens with the same mask value."""
     lines, start = [], 0
     for i in range(1, len(ids) + 1):
         if i == len(ids) or mask[i] != mask[start]:
@@ -396,14 +331,12 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-# --------------------------------------------------------------------------- real tokenizer / dataset
-
 def load_tokenizer(tokenizer_dir: Path):
     from tokenizers import Tokenizer  # imported here so the tests need no third-party package
     from validation_reference import verify_tokenizer_reference
 
     path = Path(tokenizer_dir) / "tokenizer.json"
-    sha = verify_tokenizer_reference(path)  # refuses any tokenizer but the frozen one
+    sha = verify_tokenizer_reference(path)
     return Tokenizer.from_file(str(path)), sha
 
 
@@ -431,8 +364,6 @@ def iter_batches(rows: Iterable[dict], size: int, limit: Optional[int]) -> Itera
     if batch:
         yield batch
 
-
-# --------------------------------------------------------------------------- command line
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -481,7 +412,7 @@ def prepare(args: argparse.Namespace) -> None:
     out_dir = args.out_dir
     if out_dir.exists() and any(out_dir.iterdir()):
         sys.exit(f"Refusing to overwrite non-empty {out_dir}; choose a new --out-dir")
-    from datasets import load_dataset  # third-party; imported only when preparing
+    from datasets import load_dataset
 
     out_dir.mkdir(parents=True, exist_ok=True)
     started = time.time()

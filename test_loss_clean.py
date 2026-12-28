@@ -1,19 +1,8 @@
-"""Test answer loss without the near-duplicate test conversations (track E, near-duplicate check).
-
-near_duplicates.py flagged 44 of the 11,492 test conversations as near duplicates of training
-conversations (data/sft_smoltalk/test_clean_indices.json lists the 11,448 others). This script
-evaluates every checkpoint on those 44 conversations only and derives the loss on the clean
-11,448 from the official full-test result in runs/eval/<model>/report.json:
+"""Test answer loss without the 44 near-duplicate test conversations found by near_duplicates.py.
 
     clean = (L_all * N_all - L_near * N_near) / (N_all - N_near)      (N = answer target tokens)
 
-The 44 conversations hold about 0.4% of the test answer tokens, so a small numerical difference
-between this machine and the RTX 3090 (BF16) that produced L_all moves the clean loss by
-well under 0.0001. Uses the same packing, mask and masked loss as sft_eval.py.
-
-    python test_loss_clean.py                 # all models, device auto (mps > cpu)
-    python test_loss_clean.py --device cpu --models sft_assistant base50b
-"""
+    python test_loss_clean.py --device cpu --models sft_assistant base50b"""
 from __future__ import annotations
 
 import argparse
@@ -26,7 +15,7 @@ import torch
 from sft_eval import load_model
 from sft_train import PackedConversations, evaluate_masked
 
-MODELS = {  # eval folder -> checkpoint
+MODELS = {
     "base50b": "baselines/50b/final_l3_mix.pt",
     "sft_assistant": "runs/sft_assistant/final.pt",
     "sft_all": "runs/sft_all/final.pt",

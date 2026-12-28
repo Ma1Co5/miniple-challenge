@@ -1,16 +1,6 @@
-"""Descriptive check of a prepared SFT data directory (track E). CPU only, reads nothing from the network.
+"""Descriptive statistics of a prepared SFT data directory: lengths, system-like prompts, repetition.
 
-For every train conversation it measures, from the saved token ids and masks:
-  * turns, total tokens, assistant (target) tokens, length of the first answer;
-  * whether the first user message looks like a merged system prompt
-    ("You are ...", "You're ...", "As an AI ...", "Act as ..."), decoded with the frozen tokenizer;
-  * repetition inside the assistant text: the share of 10-token sequences that already
-    appeared earlier in the same conversation's answers (0 = no repeats).
-It writes a JSON summary (overall and per source) and per-conversation arrays (.npz)
-that a later filtering script can reuse. It does not change the data.
-
-    python sft_data_check.py --data-dir data/sft_smoltalk --out runs/eval/data_check
-"""
+    python sft_data_check.py --data-dir data/sft_smoltalk --out runs/eval/data_check"""
 from __future__ import annotations
 
 import argparse
@@ -27,7 +17,6 @@ SYSTEM_LIKE = re.compile(r"\s*(you are|you're|as an ai|act as)\b", re.I)
 
 
 def byte_decoder(tokenizer_json: Path):
-    """id -> bytes for the frozen byte-level BPE tokenizer (GPT-2 style byte alphabet)."""
     tok = json.loads(tokenizer_json.read_text())
     vocab = tok["model"]["vocab"]
     bs = list(range(ord("!"), ord("~") + 1)) + list(range(ord("¡"), ord("¬") + 1)) + list(range(ord("®"), ord("ÿ") + 1))
@@ -46,12 +35,11 @@ def byte_decoder(tokenizer_json: Path):
 
 
 def repeat_share(ids: np.ndarray) -> float:
-    """Share of 10-token windows that already occurred earlier in the same sequence."""
     if len(ids) <= NGRAM:
         return 0.0
     x = ids.astype(np.uint64)
     h = np.zeros(len(x) - NGRAM + 1, dtype=np.uint64)
-    for k in range(NGRAM):  # polynomial hash of each window
+    for k in range(NGRAM):
         h = h * np.uint64(1000003) + x[k:len(x) - NGRAM + 1 + k]
     _, first = np.unique(h, return_index=True)
     return 1.0 - len(first) / len(h)

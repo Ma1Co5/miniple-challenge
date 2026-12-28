@@ -23,9 +23,8 @@ class NearDuplicateTests(unittest.TestCase):
         train.append(("Summarise: " + STORY.upper(), "y"))
         r = nd.analyse(test, lambda: iter(train), 13, boilerplate_df=20)
         self.assertEqual(r["any_overlap"], {0, 1})          # the naive measure flags both
-        self.assertGreater(r["boilerplate"], 0)             # the template is recognised as boilerplate
-        self.assertGreaterEqual(r["coverage"][0], 0.5)      # the copied story is a near duplicate (sequences across
-        # the template-story border are not in train, so coverage stays below 1)
+        self.assertGreater(r["boilerplate"], 0)             # the template is recognised as boilerplate; the copied story is a near duplicate
+        self.assertGreaterEqual(r["coverage"][0], 0.5)
         self.assertEqual(r["coverage"][1], 0.0)             # template-only overlap is not
 
 

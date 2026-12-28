@@ -1,48 +1,11 @@
-"""Supervised fine-tuning (track E) of a MiniPLE checkpoint on prepared chat data.
+"""Supervised fine-tuning of a MiniPLE checkpoint on data prepared by sft_data.py.
 
-Input:  a base checkpoint (normally baselines/50b/final_l3_mix.pt) and a data
-        directory written by sft_data.py.
-Output: <out-dir>/final.pt        weights in the course checkpoint format, so
-                                  scripts/evaluate_loss.py, evaluate.py and
-                                  generate.py work on it unchanged;
-        <out-dir>/metrics.jsonl   one JSON record per log / evaluation;
-        <out-dir>/summary.json    start and end metrics, cost, data counts;
-        <out-dir>/run_config.json every option, hashes and code revision.
+Fresh MuonAdamW optimizer and schedule from the pretrained weights; whole conversations packed
+into 2048-token rows; masked cross-entropy averaged over the target tokens of each update.
 
-Recipe (the choices that are fixed for every run unless an option changes them):
-  * only the model weights are loaded; optimizer and schedule start fresh;
-  * same optimizer as pretraining (Muon for hidden matrices + AdamW for
-    embeddings/norms) with both peak learning rates multiplied by --lr-scale;
-  * linear warmup over --warmup-frac of the updates, then linear decay;
-  * conversations are packed whole (never split) into 2048-token rows; each
-    starts with <|bos|>, exactly as documents were packed in pretraining;
-  * loss = mean cross-entropy over the target tokens of the whole update
-    (all micro-batches together), whatever the loss backend;
-  * --loss-on assistant: answers and <|assistant_end|> only (default);
-    --loss-on all: every token except each conversation's first <|bos|>;
-  * dev loss is always measured on assistant tokens, so both arms compare;
-  * --upsample SOURCE=K repeats every conversation of one source K times per
-    epoch; with --total-updates N the run keeps exactly N updates (the same
-    compute as a control run) by dropping a random subset of packed rows;
-  * frozen L2 validation loss (same function as scripts/evaluate_loss.py)
-    tracks forgetting, measured before training, during, and at the end.
-
-Examples:
-    # 30-update smoke test: speed and memory only
-    python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_smoke --max-steps 30
-
-    # learning-rate pilot on a fixed subset
-    python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/pilot_lr0.1 \\
-        --max-train-conversations 20000 --lr-scale 0.1
-
-    # main run (treatment) and ablation
-    python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_assistant --loss-on assistant
-    python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_all --loss-on all
-
-    # data-mixture follow-up: constraint data x4 at the control's compute (5589 updates)
-    python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_constraints4 --lr-scale 0.3 \\
-        --upsample smol-contraints=4 --total-updates 5589
-"""
+    python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_assistant --loss-on assistant --lr-scale 0.3
+    python sft_train.py --data-dir data/sft_smoltalk --out-dir runs/sft_constraints4 --lr-scale 0.3 \
+        --upsample smol-contraints=4 --total-updates 5589"""
 from __future__ import annotations
 
 import argparse
@@ -76,16 +39,8 @@ PRETRAIN_ADAMW_LR = 6e-4  # train.py defaults used for the supplied checkpoints
 PRETRAIN_MUON_LR = 8e-4
 
 
-# --------------------------------------------------------------------------- packing
-
 def pack_conversations(lengths: Sequence[int], capacity: int, lookahead: int = 64) -> list[list[int]]:
-    """Group conversation indices into rows of at most `capacity` tokens.
-
-    Deterministic first-fit with a small look-ahead window: each row starts with
-    the oldest waiting conversation (so the order is roughly preserved), then
-    takes the first waiting conversations that still fit. No conversation is
-    split, dropped or repeated.
-    """
+    """First-fit packing of whole conversations into rows of at most `capacity` tokens."""
     if capacity < 2 or lookahead < 1:
         raise ValueError("capacity must be >= 2 and lookahead >= 1")
     for index, length in enumerate(lengths):
@@ -113,8 +68,6 @@ def pack_conversations(lengths: Sequence[int], capacity: int, lookahead: int = 6
 
 
 class PackedConversations:
-    """Rows of whole conversations built on demand from the memory-mapped split."""
-
     def __init__(self, data_dir: Path, split: str, *, capacity: int, pad_id: int,
                  loss_on: str, limit: Optional[int] = None):
         self.tokens, self.mask, self.offsets = load_split(data_dir, split)
@@ -137,7 +90,6 @@ class PackedConversations:
         return [[order[j] for j in row] for row in rows]
 
     def build(self, rows: Sequence[Sequence[int]]) -> tuple[np.ndarray, np.ndarray]:
-        """(tokens[R, capacity] int64, target mask[R, capacity] uint8); padding has mask 0."""
         tokens = np.full((len(rows), self.capacity), self.pad_id, dtype=np.int64)
         masks = np.zeros((len(rows), self.capacity), dtype=np.uint8)
         for r, row in enumerate(rows):
@@ -151,7 +103,6 @@ class PackedConversations:
 
 
 def load_sources(data_dir: Path, split: str, count: int) -> list[str]:
-    """Source subset name of each of the first `count` conversations of a split."""
     sources = json.loads((Path(data_dir) / f"{split}_sources.json").read_text())
     if len(sources) < count:
         raise ValueError(f"{split}_sources.json has {len(sources)} entries, need {count}")
@@ -159,7 +110,6 @@ def load_sources(data_dir: Path, split: str, count: int) -> list[str]:
 
 
 def parse_upsample(values: Optional[Sequence[str]]) -> dict[str, int]:
-    """['smol-contraints=4'] -> {'smol-contraints': 4}; every conversation of that source is seen 4 times."""
     factors: dict[str, int] = {}
     for value in values or []:
         source, sep, factor = value.rpartition("=")
@@ -173,13 +123,7 @@ def parse_upsample(values: Optional[Sequence[str]]) -> dict[str, int]:
 
 def epoch_order(count: int, sources: Optional[Sequence[str]], upsample: dict[str, int],
                 seed: int, epoch: int) -> list[int]:
-    """Conversation indices for one epoch.
-
-    Without --upsample this is exactly the original order: the stored (already
-    shuffled) order in epoch 0 and a seeded reshuffle afterwards. With
-    --upsample, conversations of the named sources are repeated `factor` times
-    and the whole list is reshuffled, so the copies are spread over the epoch.
-    """
+    """Stored order in epoch 0, seeded reshuffle later; upsampled sources are repeated and spread."""
     order = list(range(count))
     if epoch:  # epoch 0 keeps the stored seeded order; later epochs reshuffle
         random.Random(seed + epoch).shuffle(order)
@@ -197,7 +141,6 @@ def epoch_order(count: int, sources: Optional[Sequence[str]], upsample: dict[str
 
 
 def mixture_stats(rows: Sequence[Sequence[int]], sources: Sequence[str], lengths: np.ndarray) -> dict:
-    """Conversations (with repeats), unique conversations and token share per source."""
     seen: dict[str, list] = {}
     unique: dict[str, set] = {}
     for row in rows:
@@ -213,7 +156,7 @@ def mixture_stats(rows: Sequence[Sequence[int]], sources: Sequence[str], lengths
 
 
 def to_batch(tokens: np.ndarray, masks: np.ndarray, device: torch.device):
-    """Inputs, next-token targets and target mask: x=row[:-1], y=row[1:], m=mask[1:]."""
+    """x = row[:-1], y = row[1:], m = mask[1:]."""
     t = torch.from_numpy(tokens)
     m = torch.from_numpy(masks.astype(np.bool_))
     if device.type == "cuda":
@@ -223,16 +166,9 @@ def to_batch(tokens: np.ndarray, masks: np.ndarray, device: torch.device):
     return t[:, :-1].contiguous(), t[:, 1:].contiguous(), m[:, 1:].contiguous()
 
 
-# --------------------------------------------------------------------------- loss
-
 def masked_loss_sum(model: MiniPLE, decoder, x: torch.Tensor, y: torch.Tensor,
                     m: torch.Tensor) -> tuple[torch.Tensor, int]:
-    """Sum of cross-entropy over masked target positions, and their count.
-
-    Only the selected rows reach the loss, so every backend (Liger, PyTorch,
-    chunked) averages over exactly these tokens; multiplying by the count turns
-    that mean back into a sum. Padding and unmasked tokens cost no logits.
-    """
+    """Sum of cross-entropy over masked target positions, and their count."""
     hidden = decoder(x)
     index = m.reshape(-1).nonzero(as_tuple=True)[0]
     count = int(index.numel())
@@ -264,7 +200,6 @@ def evaluate_masked(model: MiniPLE, data: PackedConversations, rows: Sequence[Se
 
 
 def evaluate_l2(model: MiniPLE, val_path: Path, sequences: int, device, dtype) -> float:
-    """Frozen L2 validation loss with the same function and batch as evaluate_loss.py."""
     loader = MemmapTokenLoader(val_path, 4, model.cfg.max_seq_len, device, seed=1387)
     return evaluate(model, loader, sequences, device, dtype)
 
@@ -272,7 +207,6 @@ def evaluate_l2(model: MiniPLE, val_path: Path, sequences: int, device, dtype) -
 @torch.no_grad()
 def greedy_reply(model: MiniPLE, prompt_ids: Sequence[int], stop_id: int, max_new: int,
                  device, dtype) -> tuple[list[int], bool]:
-    """Greedy continuation without a cache (only for a short readable sample)."""
     was_training = model.training
     model.eval()
     ids = list(prompt_ids)
@@ -290,8 +224,6 @@ def greedy_reply(model: MiniPLE, prompt_ids: Sequence[int], stop_id: int, max_ne
     finally:
         model.train(was_training)
 
-
-# --------------------------------------------------------------------------- optimizer and schedule
 
 def make_optimizer(model: MiniPLE, args) -> torch.optim.Optimizer:
     adamw_lr = args.lr * args.lr_scale
@@ -311,17 +243,15 @@ def make_optimizer(model: MiniPLE, args) -> torch.optim.Optimizer:
 
 
 def lr_factor(step: int, total_steps: int, warmup_steps: int) -> float:
-    """Linear warmup to 1, then linear decay; the last update still has a small positive LR."""
+    """Linear warmup to 1, then linear decay."""
     if step < warmup_steps:
         return (step + 1) / warmup_steps
     decay_steps = max(1, total_steps - warmup_steps)
     return max(0.0, 1.0 - (step - warmup_steps) / decay_steps)
 
 
-# --------------------------------------------------------------------------- checkpoints
-
 def load_base(path: Path) -> tuple[dict, dict, dict]:
-    """(model_config, state_dict, info) from a trusted course checkpoint (pickle!)."""
+    """Load a trusted course checkpoint (pickle)."""
     state = torch.load(path, map_location="cpu", weights_only=False)
     info = {"path": str(path), "step": int(state.get("step", -1)) + 1}
     schedule = state.get("schedule") or {}
@@ -331,10 +261,6 @@ def load_base(path: Path) -> tuple[dict, dict, dict]:
 
 
 def save_checkpoint(path: Path, model: MiniPLE, step: int, tokens_per_step: int, sft_info: dict) -> None:
-    """Course format: the fields read by evaluate_loss.py, evaluate.py and generate.py.
-
-    "step" and "schedule" describe the SFT updates; pretraining is in sft_info.
-    """
     cfg = asdict(model.cfg)
     cfg.update(attn_backend="auto", loss_backend="auto", gradient_checkpointing=False)
     payload = {"model": model.state_dict(), "model_config": cfg, "step": step,
@@ -354,8 +280,6 @@ def git_revision() -> dict:
     except Exception:
         return {"commit": None, "uncommitted_changes": None}
 
-
-# --------------------------------------------------------------------------- command line
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -441,14 +365,12 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
     if args.compile is None:
         args.compile = device.type == "cuda"
 
-    # ---- data
     meta_path = args.data_dir / "metadata.json"
     data_meta = json.loads(meta_path.read_text())
     if data_meta.get("format_version") != 1 or data_meta.get("tokenizer_sha256") != TOKENIZER_SHA256:
         raise ValueError(f"{args.data_dir} was not prepared by sft_data.py with the frozen tokenizer")
     chat = data_meta["chat_tokens"]
 
-    # ---- model
     base_config, base_weights, base_info = load_base(args.base_checkpoint)
     cfg = MiniPLEConfig.from_checkpoint(base_config)
     cfg.attn_backend, cfg.loss_backend, cfg.gradient_checkpointing = args.attn, args.loss_backend, False
@@ -500,7 +422,7 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
 
     tokenizer = None
     if args.sample_prompt:
-        from sft_data import load_tokenizer  # needs the `tokenizers` package
+        from sft_data import load_tokenizer
         tokenizer, _ = load_tokenizer(args.l2_data_dir)
     val_path = args.l2_data_dir / "val_l2.bin"
     if args.l2_eval_sequences:

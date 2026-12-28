@@ -1,32 +1,7 @@
-"""Synthetic, rule-verified constraint examples for SFT (track E, third experiment).
+"""Synthetic, program-verified constraint examples appended to a prepared train split (experiment 3).
 
-The SFT data almost never asks for some instruction types that IFEval tests
-(lowercase only, no commas, whole answer in quotes, repeat the request, JSON,
-exact closing phrase). This script writes a copy of a prepared data directory
-(sft_data.py) whose train split also contains synthetic conversations of those
-types. Each one is built from a real single-turn train conversation:
-
-  0. base conversations: single turn, answer of 30-600 tokens without code,
-     question of at most 200 tokens that does not start with a merged system
-     prompt ("You are ..."); for "repeat the request", a one-paragraph
-     question of at most 80 words;
-  1. an instruction written by us is added to the user message
-     (before or after the question; our own wording, see TEMPLATES);
-  2. the assistant answer is transformed by a deterministic rule
-     (lowercase, commas removed, wrapped in quotes, question copied first,
-     wrapped in a JSON object, closing phrase appended);
-  3. the result is verified with the same strict checks as the preregistered
-     prompt set (fixed_prompts.run_check); a failing example is discarded.
-
-A quarter of the examples combine two compatible constraints. Templates and
-whole examples are refused when they share a 6-word sequence with an excluded
-prompt file (IFEval prompts and eval/fixed_prompts.jsonl). Dev and test are
-copied byte for byte; the original train conversations keep their order and the
-synthetic ones are appended with source "synth-constraints".
-
-    python sft_synth.py --src data/sft_smoltalk --out data/sft_synth --n 10000 \\
-        --exclude-prompts eval/ifeval_prompts.jsonl --exclude-prompts eval/fixed_prompts.jsonl
-"""
+    python sft_synth.py --src data/sft_smoltalk --out data/sft_synth --n 10000 \
+        --exclude-prompts eval/ifeval_prompts.jsonl --exclude-prompts eval/fixed_prompts.jsonl"""
 from __future__ import annotations
 
 import argparse
@@ -110,13 +85,13 @@ def lowercase(text: str) -> str:
 
 
 def remove_commas(text: str) -> str:
-    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)  # 1,000 -> 1000
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
     text = re.sub(r",[ \t]*", " ", text)
     return re.sub(r"[ \t]+(\n|$)", r"\1", text)
 
 
 def make_example(question: str, answer: str, kinds: Sequence[str], rng: random.Random) -> Optional[dict]:
-    """User text, transformed answer and checks for one synthetic example, or None if it fails a check."""
+    """Constrained user text, transformed answer and checks, or None if a check fails."""
     kinds = list(kinds)
     if ("json" in kinds or "repeat_request" in kinds) and len(kinds) > 1:
         raise ValueError("json and repeat_request are only used alone")
@@ -159,7 +134,6 @@ def make_example(question: str, answer: str, kinds: Sequence[str], rng: random.R
 
 
 def plan_kinds(n: int, rng: random.Random, pair_fraction: float = 0.25) -> list[tuple[str, ...]]:
-    """n constraint combinations: equal shares of the single kinds and of the allowed pairs."""
     n_pairs = round(n * pair_fraction)
     singles = [(KINDS[i % len(KINDS)],) for i in range(n - n_pairs)]
     pairs = [PAIRS[i % len(PAIRS)] for i in range(n_pairs)]
@@ -179,7 +153,6 @@ def check_templates(contamination: Optional[sft_data.ContaminationFilter]) -> No
 
 
 def single_turn(ids: np.ndarray, chat: dict) -> Optional[tuple[list[int], list[int]]]:
-    """(user ids, assistant ids) for <bos><user_start>U<user_end><assistant_start>A<assistant_end>."""
     ids = [int(t) for t in ids]
     if (len(ids) < 6 or ids[0] != chat["bos"] or ids[1] != chat["user_start"] or ids[-1] != chat["assistant_end"]
             or ids.count(chat["user_start"]) != 1 or ids.count(chat["assistant_start"]) != 1):
@@ -195,7 +168,6 @@ def build_synthetic(tokens: np.ndarray, offsets: np.ndarray, sources: Sequence[s
                     contamination: Optional[sft_data.ContaminationFilter], max_tokens: int = 2048,
                     base_sources: Sequence[str] = BASE_SOURCES, max_user_tokens: int = 200,
                     answer_tokens: tuple[int, int] = (30, 600)) -> tuple[list[dict], Counter]:
-    """Synthetic examples with their token ids and mask; each base conversation is used at most once."""
     rng = random.Random(seed)
     check_templates(contamination)
     plan = plan_kinds(n, rng)
@@ -212,7 +184,7 @@ def build_synthetic(tokens: np.ndarray, offsets: np.ndarray, sources: Sequence[s
             index = order[cursor]
             cursor += 1
             if offsets[index + 1] - offsets[index] > max_user_tokens + answer_tokens[1] + 5:
-                skipped["length"] += 1  # cheap pre-filter before decoding
+                skipped["length"] += 1
                 continue
             parts = single_turn(tokens[offsets[index]:offsets[index + 1]], chat)
             if parts is None:

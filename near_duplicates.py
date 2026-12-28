@@ -1,29 +1,6 @@
-"""Near-duplicate check between the internal test split and the train split (track E).
+"""Near-duplicate check between the test and train splits (13-word sequences, boilerplate ignored).
 
-sft_data.py removes from train only EXACT duplicates of dev/test (after case and
-punctuation normalization). This script measures NEAR duplicates.
-
-Texts are the first user message plus the first assistant answer of each
-conversation, cut into N-word sequences (default 13, the usual contamination
-length, as in the IFEval filter). Two measures:
-
-1. any_overlap: the test conversation shares at least one N-word sequence with
-   any train conversation. Reported for transparency, but it is dominated by
-   boilerplate (task templates such as "Provide a concise, objective summary of
-   the input text...", merged system prompts, constraint phrasings).
-2. coverage (main measure): boilerplate sequences, i.e. those found in at least
-   --boilerplate-df train conversations, are ignored; for every test conversation
-   we take the train conversation that contains the largest share of its
-   remaining sequences. coverage >= --threshold (default 0.5) = near duplicate.
-
-Train text is not stored by sft_data.py, so it is decoded back from the token
-ids with the frozen tokenizer (first user and assistant turns only). The train
-split is read twice: once to count how common each sequence is, once to measure
-coverage.
-
-    python near_duplicates.py --data-dir data/sft_smoltalk
-    # -> data/sft_smoltalk/near_duplicates.json and test_clean_indices.json
-"""
+    python near_duplicates.py --data-dir data/sft_smoltalk"""
 from __future__ import annotations
 
 import argparse
@@ -42,7 +19,6 @@ def ngrams(text: str, n: int) -> set[str]:
 
 
 def first_turns(ids: Sequence[int], chat: dict) -> tuple[list[int], list[int]]:
-    """Token ids of the first user message and of the first assistant answer."""
     ids = list(ids)
 
     def between(start, end):
@@ -56,7 +32,6 @@ def first_turns(ids: Sequence[int], chat: dict) -> tuple[list[int], list[int]]:
 
 def analyse(test_items: Sequence[tuple[str, str]], train_items: Callable[[], Iterable[tuple[str, str]]],
             n: int, boilerplate_df: int) -> dict:
-    """test_items: (user, answer) pairs; train_items: callable returning a fresh iterator of pairs."""
     test_grams = [ngrams(u, n) | ngrams(a, n) for u, a in test_items]
     owners: dict[str, list[int]] = {}
     for t, grams in enumerate(test_grams):

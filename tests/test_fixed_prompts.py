@@ -15,7 +15,7 @@ class CheckTests(unittest.TestCase):
     def test_case_comma_and_quotes(self):
         self.assertTrue(fp.run_check({"check": "lowercase"}, "all small, 123."))
         self.assertFalse(fp.run_check({"check": "lowercase"}, "all small. Then One"))
-        self.assertFalse(fp.run_check({"check": "lowercase"}, "123"))  # no letters: not a valid answer
+        self.assertFalse(fp.run_check({"check": "lowercase"}, "123"))
         self.assertTrue(fp.run_check({"check": "uppercase"}, "ALL CAPS!"))
         self.assertFalse(fp.run_check({"check": "uppercase"}, "ALL CAPs"))
         self.assertTrue(fp.run_check({"check": "no_comma"}, "no commas here"))
@@ -94,7 +94,7 @@ class GradingTests(unittest.TestCase):
             with open(sheet, encoding="utf-8-sig") as stream:
                 rows = list(csv.DictReader(stream))
             self.assertNotIn("good", json.dumps(rows))  # the sheet itself never names the model
-            for row in rows:  # grader: "good" answers get 2s, "bad" answers 1s
+            for row in rows:
                 value = "2" if items[row["item"]] == "good" else "1"
                 row.update({c: value for c in fp.CRITERIA})
             with open(sheet, "w", encoding="utf-8-sig", newline="") as stream:
